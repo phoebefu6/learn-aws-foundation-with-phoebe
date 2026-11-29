@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 2 of 6. A VPC with private subnets: reading a CIDR block, the five addresses you never get, why private is a statement about a route table, and security groups against network ACLs.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="A VPC with private subnets - learn aws foundation with phoebe">
+<meta property="og:description" content="Session 2 of 6. Carve 10.0.0.0/16 into public and private subnets across two zones, and see which line in a route table makes a subnet private.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/02-a-vpc-with-private-subnets.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="A VPC with private subnets - learn aws foundation with phoebe">
+<meta name="twitter:description" content="Session 2 of 6. Addresses, routes and two kinds of firewall: the network a data platform sits in.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 2 · A VPC with private subnets - learn aws foundation with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=2">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-aws-foundation-with-phoebe</a> / Session 2 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn AWS Foundation for Data Platforms with Phoebe · Session 2 of 6</div>
+    <h1>A VPC with <span class="accent">private subnets</span></h1>
+    <p class="sub">Every job on a data platform runs somewhere, and "somewhere" has an address. Tonight we draw the network that address lives in: one range of addresses, cut into blocks, spread over two zones, with a short table on each block saying where its traffic may go. By the end, "put it in a private subnet" stops being a phrase you nod at and becomes one line you can point to.</p>
+    <div class="chip-row">
+      <span class="chip level">🟢 Foundations</span>
+      <span class="chip audience">Data leaders and analysts who have never drawn a network</span>
+      <span class="chip audience">Browser only, no AWS account needed</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Addresses, routes, two kinds of firewall</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: carve 10.0.0.0/16</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Session 1 named four pieces under every data platform and walked one request through them. The first hops in that walk were network hops, and they are the ones data people skip, because a network diagram looks like somebody else's job. It is less than it looks. A network on AWS is a range of addresses, a handful of blocks cut from it, and a table per block. We keep the same running case, the Constructed Ironbark Freight example: an invented parcel carrier with a lake in S3, a nightly ingest job and a small data app. Its network is made up for teaching; the AWS rules are real, read from the AWS documentation on 2026-11-29. Everything runs in the page.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> Ironbark's subnet plan, extended by your own hand: four subnets read and understood, two new ones placed without overlapping anything, and one request sent from a private subnet so you can watch the route table say no. That refusal is where session 3 begins.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers CIDR blocks, subnets and Availability Zones</span>
+      <h2>An address range, cut into blocks</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A VPC (virtual private cloud) is your own private network inside AWS. The first thing you give it is a range of addresses, written as a CIDR block such as 10.0.0.0/16: a starting address, then a slash and a number that says how big the range is. A subnet is a smaller block cut out of that range, and every subnet lives in exactly one Availability Zone, which is one or more separate data centres inside a region. Here is the range Ironbark chose, and what it has cut from it so far (Constructed Ironbark Freight example).</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 408" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The range 10.0.0.0/16, 65,536 addresses, drawn to scale as one long bar that is almost entirely free. A zoom on the start of the range, 10.0.0.0 to 10.0.15.255, shows four blocks cut out: public-a 10.0.0.0/24 and private-a 10.0.10.0/24 in us-east-1a, public-b 10.0.1.0/24 and private-b 10.0.11.0/24 in us-east-1b. An inset shows one /24 as 256 addresses: four reserved at the start, one reserved at the end, 251 usable.">
+        <defs>
+          <filter id="s2aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="52" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s2aHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s2aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s2aH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s2aS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s2aE { font: 400 11px Inter, sans-serif; fill: #4D5E69; text-anchor: end; }
+          .s2aC { font: 600 11px ui-monospace, Menlo, monospace; fill: #16242E; text-anchor: middle; }
+          .s2aA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s2aV { font: 800 14px Inter, sans-serif; fill: #2B4A5E; text-anchor: middle; }
+          .s2aN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s2aA" x="30" y="28">THE WHOLE RANGE, TO SCALE · 10.0.0.0/16 · 65,536 ADDRESSES</text>
+        <text class="s2aS" x="100" y="92">the four blocks cut so far are the two orange slivers at the far left</text>
+        <text class="s2aA" x="100" y="116">ZOOM · THE START OF THE RANGE, 10.0.0.0 TO 10.0.15.255</text>
+        <text class="s2aA" x="30" y="298">INSIDE ONE /24 · 256 ADDRESSES</text>
+
+        <g filter="url(#s2aSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="40" width="820" height="26" rx="4" fill="url(#s2aHc)"/>
+          <rect x="30" y="40" width="6.4" height="26" fill="#FF9900" stroke-width="1"/>
+          <rect x="62" y="40" width="6.4" height="26" fill="#FF9900" stroke-width="1"/>
+          <path d="M30 70 L30 76 L81 76 L81 70"/>
+          <path d="M40 78 L40 198 L54 198" marker-end="url(#s2aAr)"/>
+
+          <rect x="60" y="180" width="48" height="36" fill="#FF9900"/>
+          <rect x="108" y="180" width="48" height="36" fill="#FF9900"/>
+          <rect x="156" y="180" width="384" height="36" fill="url(#s2aHc)"/>
+          <rect x="540" y="180" width="48" height="36" fill="#FF9900"/>
+          <rect x="588" y="180" width="48" height="36" fill="#FF9900"/>
+          <rect x="636" y="180" width="192" height="36" fill="url(#s2aHc)"/>
+          <path d="M84 176 L84 167"/>
+          <path d="M564 176 L564 167"/>
+          <path d="M132 220 L132 228"/>
+          <path d="M612 220 L612 228"/>
+
+          <rect x="30" y="310" width="34" height="32" fill="#EEF4F7"/>
+          <rect x="64" y="310" width="34" height="32" fill="#EEF4F7"/>
+          <rect x="98" y="310" width="34" height="32" fill="#EEF4F7"/>
+          <rect x="132" y="310" width="34" height="32" fill="#EEF4F7"/>
+          <rect x="166" y="310" width="650" height="32" fill="#FFFFFF"/>
+          <rect x="816" y="310" width="34" height="32" fill="#EEF4F7"/>
+        </g>
+
+        <rect x="290" y="44" width="300" height="18" rx="5" fill="#FFFFFF"/>
+        <text class="s2aS" x="302" y="57" style="fill:#16242E">hatched = free, not yet given to any subnet</text>
+
+        <text class="s2aH" x="60" y="142">public-a · 10.0.0.0/24</text>
+        <text class="s2aS" x="60" y="157">zone us-east-1a</text>
+        <text class="s2aH" x="540" y="142">private-a · 10.0.10.0/24</text>
+        <text class="s2aS" x="540" y="157">zone us-east-1a</text>
+        <text class="s2aH" x="108" y="246">public-b · 10.0.1.0/24</text>
+        <text class="s2aS" x="108" y="261">zone us-east-1b</text>
+        <text class="s2aH" x="588" y="246">private-b · 10.0.11.0/24</text>
+        <text class="s2aS" x="588" y="261">zone us-east-1b</text>
+
+        <text class="s2aC" x="47" y="330">.0</text>
+        <text class="s2aC" x="81" y="330">.1</text>
+        <text class="s2aC" x="115" y="330">.2</text>
+        <text class="s2aC" x="149" y="330">.3</text>
+        <text class="s2aV" x="491" y="331">251 usable addresses · .4 to .254</text>
+        <text class="s2aC" x="833" y="330">.255</text>
+        <text class="s2aS" x="30" y="362">4 reserved at the start: network address, VPC router, DNS, future use</text>
+        <text class="s2aE" x="850" y="362">1 reserved at the end: no broadcast in a VPC</text>
+
+        <text class="s2aN" x="30" y="388">Four blocks are cut out and the rest is free. The five reserved cells are drawn wider than scale.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - four small blocks in two zones, almost the whole range still free, and five addresses in every block that are never yours</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>Reading a CIDR block without the maths<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Read 10.0.0.0/16 as two things. The part before the slash is where the range starts. The number after the slash is a size label, and it runs backwards: a smaller number means a bigger block.</p>
+        <table class="clean">
+          <tr><th>Block</th><th>Addresses in it</th><th>Where you meet it</th></tr>
+          <tr><td><code>/16</code></td><td>65,536</td><td>Ironbark's whole VPC, and the largest block AWS allows</td></tr>
+          <tr><td><code>/24</code></td><td>256</td><td>Each of Ironbark's four subnets</td></tr>
+          <tr><td><code>/25</code></td><td>128</td><td>Half of a /24</td></tr>
+          <tr><td><code>/28</code></td><td>16</td><td>The smallest block AWS allows</td></tr>
+        </table>
+        <p>The one rule to carry: each step up in the number halves the block. A /25 is half a /24. You never need to convert anything to binary to plan a network; you need to know which blocks are big, which are small, and that two blocks in the same VPC must not overlap.</p>
+        <p>AWS sets the limits at both ends. For a VPC, its documentation says: "The allowed block size is between a /16 netmask (65,536 IP addresses) and /28 netmask (16 IP addresses)." For a subnet the same guide says: "The allowed IPv4 CIDR block size for a subnet is between a /28 netmask and /16 netmask."</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Five addresses you never get<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A /24 holds 256 addresses, and you can use 251 of them. The AWS documentation on subnet sizing explains the gap: "The first four IP addresses and the last IP address in each subnet CIDR block are not available for your use". Using its own 10.0.0.0/24 example, these are the five.</p>
+        <table class="clean">
+          <tr><th>Address</th><th>What the AWS documentation says</th></tr>
+          <tr><td><code>10.0.0.0</code></td><td>"10.0.0.0: Network address."</td></tr>
+          <tr><td><code>10.0.0.1</code></td><td>"10.0.0.1: Reserved by AWS for the VPC router."</td></tr>
+          <tr><td><code>10.0.0.2</code></td><td>"The IP address of the DNS server is the base of the VPC network range plus two."</td></tr>
+          <tr><td><code>10.0.0.3</code></td><td>"10.0.0.3: Reserved by AWS for future use."</td></tr>
+          <tr><td><code>10.0.0.255</code></td><td>"We do not support broadcast in a VPC, therefore we reserve this address."</td></tr>
+        </table>
+        <p>The page gives no further reason for the fourth one beyond "future use", so none is offered here. What matters for planning is the count: whatever size a subnet is, take five off before you promise anyone room.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Why leave most of the range empty<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Look at the top bar in the figure again. Ironbark has used two slivers of its range and left the rest hatched. That is deliberate, and it is the cheapest decision in the whole foundation.</p>
+        <ul>
+          <li><strong>Growth.</strong> Every new workload that needs its own subnet takes a fresh block. Free space next to the existing blocks means the next one is a five-minute decision.</li>
+          <li><strong>More zones.</strong> A subnet cannot stretch across zones. The AWS documentation is direct: "Each subnet must reside entirely within one Availability Zone and cannot span zones." Adding a zone later means adding a block per zone, for every tier.</li>
+          <li><strong>Room for endpoints.</strong> Session 3 adds private doors to AWS services, and some of them take addresses from your subnets. A subnet planned to the last address has nowhere to put them.</li>
+        </ul>
+        <p>The opposite mistake is hard to undo. Once workloads have addresses, changing the range means moving every one of them: a migration, with a plan and a weekend. Leaving space is the easy half of that trade.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The smallest subnet AWS will let you make.</strong> The floor is a /28. The AWS documentation counts that as 16 addresses, and with five reserved, the in-page bench in the build-along prints 11 usable for a /28. Eleven is plenty for a pair of endpoints and far too few for a fleet of job workers, which is why a subnet's size is a decision about what will live there, and worth one line in the plan.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers public and private subnets, route tables and the internet gateway</span>
+      <h2>Public or private is one line in a route table</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">There is no switch on a subnet marked "private". The AWS documentation says so in one sentence: "The subnet type is determined by how you configure routing for your subnets." Routing lives in a route table, a short list attached to the subnet that pairs a destination (a block of addresses) with a target (where traffic for that block is sent). Ironbark has two of them, rt-public and rt-private (Constructed Ironbark Freight example). Send the same packet from each kind of subnet and watch what the table does with it.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 336" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Two route tables side by side, each receiving the same outbound packet for 198.51.100.7, an address outside the VPC. rt-public holds 10.0.0.0/16 to local, which does not match, and 0.0.0.0/0 to the internet gateway, which matches: the packet leaves through the internet gateway. rt-private holds only 10.0.0.0/16 to local, which does not match, and no other route: no matching route, the call stops here.">
+        <defs>
+          <filter id="s2bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="58" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s2bHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s2bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s2bH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s2bL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s2bM { font: 600 12px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s2bS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s2bA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s2bN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s2bA" x="46" y="28">PUBLIC SUBNET · ROUTE TABLE rt-public</text>
+        <text class="s2bA" x="476" y="28">PRIVATE SUBNET · ROUTE TABLE rt-private</text>
+
+        <g filter="url(#s2bSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="46" y="42" width="358" height="42" rx="10" transform="rotate(-0.3 225 63)" fill="#FF9900"/>
+          <rect x="46" y="106" width="358" height="112" rx="10" transform="rotate(0.2 225 162)" fill="#FFFFFF"/>
+          <rect x="58" y="136" width="334" height="32" rx="6" fill="#EEF4F7"/>
+          <rect x="58" y="176" width="334" height="32" rx="6" fill="#EEF4F7"/>
+          <rect x="46" y="242" width="358" height="50" rx="10" transform="rotate(-0.2 225 267)" fill="#EEF4F7"/>
+          <path d="M225 88 L225 102" marker-end="url(#s2bAr)"/>
+          <path d="M225 222 L225 238" marker-end="url(#s2bAr)"/>
+
+          <rect x="476" y="42" width="358" height="42" rx="10" transform="rotate(0.3 655 63)" fill="#FF9900"/>
+          <rect x="476" y="106" width="358" height="112" rx="10" transform="rotate(-0.2 655 162)" fill="#FFFFFF"/>
+          <rect x="488" y="136" width="334" height="32" rx="6" fill="#EEF4F7"/>
+          <rect x="488" y="176" width="334" height="32" rx="6" stroke-dasharray="5 5" fill="#FFFFFF"/>
+          <rect x="476" y="242" width="358" height="50" rx="10" transform="rotate(0.2 655 267)" fill="#FFFFFF"/>
+          <path d="M655 88 L655 102" marker-end="url(#s2bAr)"/>
+          <path d="M655 222 L655 238" marker-end="url(#s2bAr)"/>
+        </g>
+
+        <text class="s2bH" x="62" y="60">Packet to 198.51.100.7</text>
+        <text class="s2bS" x="62" y="76" style="fill:#16242E">an address outside the VPC</text>
+        <text class="s2bA" x="70" y="126">DESTINATION</text>
+        <text class="s2bA" x="186" y="126">TARGET</text>
+        <text class="s2bA" x="318" y="126">RESULT</text>
+        <text class="s2bM" x="70" y="157">10.0.0.0/16</text>
+        <text class="s2bL" x="186" y="157">local</text>
+        <text class="s2bS" x="318" y="157">no match</text>
+        <text class="s2bM" x="70" y="197">0.0.0.0/0</text>
+        <text class="s2bL" x="186" y="197">internet gateway</text>
+        <text class="s2bH" x="318" y="197">matches</text>
+        <text class="s2bH" x="62" y="263">Leaves through the internet gateway</text>
+        <text class="s2bS" x="62" y="280">0.0.0.0/0 means "any address at all"</text>
+
+        <text class="s2bH" x="492" y="60">Packet to 198.51.100.7</text>
+        <text class="s2bS" x="492" y="76" style="fill:#16242E">the same address outside the VPC</text>
+        <text class="s2bA" x="500" y="126">DESTINATION</text>
+        <text class="s2bA" x="616" y="126">TARGET</text>
+        <text class="s2bA" x="748" y="126">RESULT</text>
+        <text class="s2bM" x="500" y="157">10.0.0.0/16</text>
+        <text class="s2bL" x="616" y="157">local</text>
+        <text class="s2bS" x="748" y="157">no match</text>
+        <text class="s2bS" x="500" y="197">and nothing else: no second route</text>
+        <text class="s2bH" x="492" y="263">No matching route: the call stops here</text>
+        <text class="s2bS" x="492" y="280">no later hop in the chain is ever asked</text>
+
+        <text class="s2bN" x="30" y="316">Same packet, same destination. The only difference between the two subnets is one line in a table.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - a subnet is public because its table has a route to the internet gateway, and private because it does not</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Private is a statement about a route table<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The AWS documentation describes a route table this way: "Each route table contains a set of rules, called routes, that determine where network traffic from your subnet or gateway is directed." Two definitions follow straight from that, quoted from the same guide.</p>
+        <table class="clean">
+          <tr><th>Type</th><th>AWS's definition</th><th>In Ironbark's network</th></tr>
+          <tr><td><strong>Public</strong></td><td>"Public subnet: The subnet has a direct route to an internet gateway."</td><td>public-a and public-b follow rt-public</td></tr>
+          <tr><td><strong>Private</strong></td><td>"Private subnet: The subnet does not have a direct route to an internet gateway."</td><td>private-a and private-b follow rt-private</td></tr>
+        </table>
+        <p>An internet gateway is the VPC's door to the internet. AWS describes it as "a horizontally scaled, redundant, and highly available VPC component that allows communication between your VPC and the internet." It is not a box you size or patch, and the door itself is free: "There is no charge for an internet gateway, but there are data transfer charges for EC2 instances that use internet gateways."</p>
+        <p>Every route table also carries one entry you did not write, the local route. In AWS's words: "Local route: A default route for communication within the VPC." That is why anything in private-a can reach anything in private-b without any extra line.</p>
+        <p>So the question to ask about any subnet is never "is it marked private". It is "which route table does it follow, and what is in it".</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Most specific route wins<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A destination can match more than one route. AWS's rule for choosing is short: "we use the most specific route that matches the traffic (longest prefix match) to determine how to route the traffic." Most specific means the smallest block that still contains the address, which is the one with the bigger slash number.</p>
+        <p>Work it through on rt-public, which holds two routes.</p>
+        <table class="clean">
+          <tr><th>Packet's destination</th><th>10.0.0.0/16 to local</th><th>0.0.0.0/0 to the internet gateway</th><th>Route used</th></tr>
+          <tr><td><code>10.0.11.25</code>, a workload in private-b</td><td>matches</td><td>matches</td><td>local: /16 is more specific than /0</td></tr>
+          <tr><td><code>198.51.100.7</code>, outside the VPC</td><td>no match</td><td>matches</td><td>the internet gateway: the only match</td></tr>
+        </table>
+        <p>This is why adding a route to the internet never sends internal traffic outside by accident: the local route is always the more specific match for an address inside the VPC. The same rule does real work in session 3, where a route for S3 sits beside a broader route and wins.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The main route table trap<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Every VPC has one route table called the main route table. The AWS documentation says of it: "It controls the routing for all subnets that are not explicitly associated with any other route table." A subnet you create and attach to nothing is not left without routing. It quietly follows the main table.</p>
+        <p>In a fresh network that is safe, because AWS starts the main table closed: "By default, when you create a nondefault VPC, the main route table contains only a local route." The trap appears later. If someone adds a route to the internet gateway to the main table because it was the nearest one to hand, every subnet that was never given its own association becomes public in the same moment, including ones created next year by a person who assumed new subnets start private.</p>
+        <p>The habit that prevents it follows from one more sentence in the guide: "A subnet can only be associated with one route table at a time, but you can associate multiple subnets with the same subnet route table." Give every subnet an explicit association, keep the main table holding only the local route, and a forgotten subnet fails closed.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>A public subnet does not give a Glue job the internet.</strong> AWS Glue (the managed service that runs data jobs) connects a job to your network by placing network interfaces in the subnet you name. Its documentation says "AWS Glue sets up elastic network interfaces that enable your jobs to connect securely to other resources within your VPC", and then: "Each elastic network interface is assigned a private IP address from the IP address range within the subnet you specified. No public IP addresses are assigned." With no public address, a route to the internet gateway is a door the job cannot use. Moving a failing Glue job into a public subnet is a common first guess, and it changes nothing.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers why data workloads sit in private subnets, and security groups against network ACLs</span>
+      <h2>Why the data sits where the internet cannot reach</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A subnet with no route to an internet gateway has no path in from the internet, so nothing inside it can be reached from outside by its address. That is the whole argument for putting the ingest job and the data app in private subnets: a mistake in a firewall rule there is a mistake nobody outside can use. The price is the outbound direction. The AWS documentation states it plainly: "Resources in a private subnet require a NAT device to access the public internet." Session 3 buys that back. Inside the network, two firewalls do the finer work, and they behave differently enough to be worth one picture.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 392" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A private subnet with a network ACL on its edge and an ingest job inside wearing a security group. A request goes out and a reply comes back, passing four numbered checks. 1, security group, request out: an allow rule must match. 2, network ACL, request out: checked against the outbound rules. 3, network ACL, reply in: checked again, must be allowed explicitly. 4, security group, reply in: allowed automatically, no rule needed.">
+        <defs>
+          <filter id="s2cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="63" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s2cHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s2cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s2cH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s2cS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s2cC { font: 800 12px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s2cA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s2cN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s2cA" x="30" y="28">ONE REQUEST AND ITS REPLY, AND WHERE EACH IS CHECKED</text>
+
+        <g filter="url(#s2cSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="56" width="514" height="230" rx="14" transform="rotate(0.1 287 171)" fill="#FFFFFF"/>
+          <rect x="60" y="96" width="270" height="150" rx="12" transform="rotate(-0.3 195 171)" fill="#EEF4F7"/>
+          <rect x="90" y="140" width="210" height="62" rx="10" fill="#FF9900"/>
+          <rect x="549" y="100" width="26" height="142" rx="8" fill="#EEF4F7"/>
+          <rect x="700" y="134" width="150" height="74" rx="10" transform="rotate(0.4 775 171)" fill="#FFFFFF"/>
+
+          <path d="M302 158 L304 158"/>
+          <path d="M328 158 L547 158"/>
+          <path d="M572 158 L696 158" marker-end="url(#s2cAr)"/>
+          <path d="M698 184 L572 184"/>
+          <path d="M547 184 L328 184"/>
+          <path d="M304 184 L303 184" marker-end="url(#s2cAr)"/>
+
+          <circle cx="316" cy="158" r="11" fill="#FFFFFF"/>
+          <circle cx="562" cy="158" r="11" fill="#FFFFFF"/>
+          <circle cx="562" cy="184" r="11" fill="#FFFFFF"/>
+          <circle cx="316" cy="184" r="11" fill="#FFFFFF"/>
+        </g>
+
+        <text class="s2cA" x="46" y="80">PRIVATE SUBNET</text>
+        <text class="s2cH" x="76" y="120">Security group</text>
+        <text class="s2cS" x="76" y="228">worn by the workload itself</text>
+        <text class="s2cH" x="106" y="167">Ingest job</text>
+        <text class="s2cS" x="106" y="185" style="fill:#16242E">the workload</text>
+        <text class="s2cH" x="590" y="84">Network ACL</text>
+        <text class="s2cS" x="590" y="100">on the subnet's edge</text>
+        <text class="s2cH" x="714" y="166">A service</text>
+        <text class="s2cS" x="714" y="184">outside the subnet</text>
+        <text class="s2cS" x="390" y="146">request goes out</text>
+        <text class="s2cS" x="390" y="204">reply comes back</text>
+
+        <text class="s2cC" x="316" y="162">1</text>
+        <text class="s2cC" x="562" y="162">2</text>
+        <text class="s2cC" x="562" y="188">3</text>
+        <text class="s2cC" x="316" y="188">4</text>
+
+        <text class="s2cA" x="30" y="312">SECURITY GROUP · STATEFUL, ALLOW RULES ONLY</text>
+        <text class="s2cS" x="30" y="330">1 · request out: an allow rule must match</text>
+        <text class="s2cS" x="30" y="346">4 · reply in: allowed automatically, no rule needed</text>
+        <text class="s2cA" x="460" y="312">NETWORK ACL · STATELESS, NUMBERED ALLOW AND DENY</text>
+        <text class="s2cS" x="460" y="330">2 · request out: checked against the outbound rules</text>
+        <text class="s2cS" x="460" y="346">3 · reply in: checked again, must be allowed explicitly</text>
+
+        <text class="s2cN" x="30" y="372">Four checks on one conversation. The security group remembers the request; the network ACL does not.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the same reply is waved through at the workload and questioned again at the subnet edge</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Two firewalls, two levels<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A security group is a firewall attached to a workload. A network ACL (access control list) is a firewall attached to a subnet. The AWS documentation compares them in one table, reproduced here cell for cell.</p>
+        <table class="clean">
+          <tr><th>Characteristic</th><th>Security group</th><th>Network ACL</th></tr>
+          <tr><td>Level of operation</td><td>Instance level</td><td>Subnet level</td></tr>
+          <tr><td>Scope</td><td>Applies to all instances associated with the security group</td><td>Applies to all instances in the associated subnets</td></tr>
+          <tr><td>Rule type</td><td>Allow rules only</td><td>Allow and deny rules</td></tr>
+          <tr><td>Rule evaluation</td><td>Evaluates all rules before deciding whether to allow traffic</td><td>Evaluates rules in ascending order until a match for the traffic is found</td></tr>
+          <tr><td>Return traffic</td><td>Automatically allowed (stateful)</td><td>Must be explicitly allowed (stateless)</td></tr>
+        </table>
+        <p>Read the rows as two personalities. A security group can only say yes: the security group guide puts it as "You can specify allow rules, but not deny rules." Anything not allowed simply does not pass. A network ACL keeps a numbered list and can say no: it "allows or denies specific inbound or outbound traffic at the subnet level", and AWS adds "We evaluate the rules in order, starting with the lowest numbered rule".</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Stateful and stateless, in one request and its reply<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Follow the numbers in the figure. The ingest job sends a request out. Check 1 is its security group: is there an outbound rule that allows this? Check 2 is the network ACL on the subnet edge: the numbered outbound rules are read from the lowest number, and on the first hit the documentation says "the rule is applied and we do not evaluate any additional rules."</p>
+        <p>Then the reply comes back, and the two firewalls part ways.</p>
+        <ul>
+          <li><strong>Check 3, the network ACL, has no memory.</strong> AWS: "NACLs are stateless, which means that information about previously sent or received traffic is not saved." The reply is a stranger arriving at the subnet, and the inbound rules must allow it in their own right.</li>
+          <li><strong>Check 4, the security group, remembers.</strong> AWS: "Security groups are stateful." It let the request out, so the reply is let back in with no inbound rule at all.</li>
+        </ul>
+        <p>The practical reading for a data team: a security group needs you to describe the conversations you want to start. A network ACL needs you to describe both halves of every conversation, and a forgotten second half shows up as a job that connects and then hangs.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>What a new security group allows<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A security group you create yourself starts in a sensible shape, and the AWS documentation gives both halves of it.</p>
+        <table class="clean">
+          <tr><th>Direction</th><th>A security group you create</th><th>What it means</th></tr>
+          <tr><td>Inbound</td><td>"When you first create a security group, it has no inbound rules."</td><td>Nothing can start a conversation with the workload</td></tr>
+          <tr><td>Outbound</td><td>"it has an outbound rule that allows all outbound traffic from the resource."</td><td>The workload can start a conversation with anything its route table can reach</td></tr>
+        </table>
+        <p>Every VPC also comes with one security group you did not create, the default security group, and it is not the same. Its inbound rule, in AWS's words, "Allows inbound traffic from all resources that are assigned to this security group." Members of the default group can all reach each other. Workloads dropped into it because nobody chose a group end up able to talk to every other workload that was also left there, which is a good reason to give each kind of workload a group of its own.</p>
+        <p>Notice what the outbound default does not do. Allowing all outbound traffic opens the firewall, not the road: in a private subnet the route table still has nowhere to send a packet for the internet.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>AWS tells you which one to lead with.</strong> Its guidance on infrastructure security reads: "Use security groups as the primary mechanism for controlling network access to your VPCs." For a small data team that is a relief: describe the conversations each workload may start, per workload, and leave the subnet-level list alone unless you have a specific reason to add a deny. How to design network ACL rules is not covered further here, and the in-page bench models security groups and route tables only, not network ACLs.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Carve 10.0.0.0/16 across two zones</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">Ironbark's platform team has four subnets and a new workload on the way (Constructed Ironbark Freight example). Your job is the one a network owner does before anything is created: propose a block, check that it is a legal size, that it sits inside the range, and that it does not overlap a block already taken. The bench below measures each candidate for you. Then you will send one request from a private subnet and read where it stops.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The start of Ironbark's range with four blocks taken: public-a, public-b, private-a and private-b. Three candidate blocks are drawn under the addresses they ask for. 10.0.12.0/24, 256 addresses, 251 usable: fits in free space. 10.0.10.128/25, 128 addresses, 123 usable: overlaps private-a. 10.1.0.0/24: outside 10.0.0.0/16, beyond the end of the range at 10.0.255.255.">
+        <defs>
+          <filter id="s2dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="67" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s2dHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s2dAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s2dM { font: 700 12px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s2dS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s2dE { font: 400 11px Inter, sans-serif; fill: #4D5E69; text-anchor: end; }
+          .s2dA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s2dN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s2dA" x="30" y="28">THE START OF IRONBARK'S RANGE, FOUR BLOCKS TAKEN, THREE CANDIDATES MEASURED</text>
+        <text class="s2dS" x="60" y="52">public-a, public-b</text>
+        <text class="s2dS" x="500" y="52">private-a, private-b</text>
+        <text class="s2dE" x="828" y="52">range ends 10.0.255.255</text>
+
+        <g filter="url(#s2dSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="60" y="62" width="44" height="36" fill="#EEF4F7"/>
+          <rect x="104" y="62" width="44" height="36" fill="#EEF4F7"/>
+          <rect x="148" y="62" width="352" height="36" fill="url(#s2dHc)"/>
+          <rect x="500" y="62" width="44" height="36" fill="#EEF4F7"/>
+          <rect x="544" y="62" width="44" height="36" fill="#EEF4F7"/>
+          <rect x="588" y="62" width="176" height="36" fill="url(#s2dHc)"/>
+          <path d="M770 68 L776 80 L770 92"/>
+          <path d="M780 68 L786 80 L780 92"/>
+          <rect x="792" y="62" width="36" height="36" fill="url(#s2dHc)"/>
+
+          <rect x="588" y="124" width="44" height="26" rx="4" fill="#FF9900"/>
+          <rect x="522" y="164" width="22" height="26" rx="4" fill="#FFFFFF"/>
+          <rect x="842" y="204" width="26" height="26" rx="4" fill="#FFFFFF"/>
+        </g>
+
+        <text class="s2dM" x="60" y="141">10.0.12.0/24</text>
+        <text class="s2dS" x="176" y="141">256 addresses, 251 usable: fits in free space</text>
+        <text class="s2dM" x="60" y="181">10.0.10.128/25</text>
+        <text class="s2dS" x="176" y="181">128 addresses, 123 usable: overlaps private-a</text>
+        <text class="s2dM" x="60" y="221">10.1.0.0/24</text>
+        <text class="s2dS" x="176" y="221">outside 10.0.0.0/16: not in this VPC at all</text>
+
+        <text class="s2dN" x="30" y="256">Each candidate sits under the addresses it asks for. Only the first lands on free space in the range.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - three questions for every new block: is it a legal size, is it inside the range, does it touch a block already taken</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Read Ironbark's subnet plan.</strong> Four subnets, two per zone, two route tables. Before you touch the bench, say which two are private and how you know. The answer is in the last column, not in the names.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · Ironbark's subnet plan (constructed)</span>VPC  10.0.0.0/16   region us-east-1
+
+SUBNET      CIDR            ZONE          ROUTE TABLE
+public-a    10.0.0.0/24     us-east-1a    rt-public
+private-a   10.0.10.0/24    us-east-1a    rt-private
+public-b    10.0.1.0/24     us-east-1b    rt-public
+private-b   10.0.11.0/24    us-east-1b    rt-private
+
+rt-public    10.0.0.0/16 to local   0.0.0.0/0 to the internet gateway
+rt-private   10.0.0.0/16 to local</div>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="cidr" data-cidr="10.0.12.0/24"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Measure a block that fits.</strong> The bench opens on <code>10.0.12.0/24</code>. Read what it prints: 256 addresses, 251 usable, and it fits, inside the VPC and clear of all four subnets. This is the first candidate in the figure, the one sitting on hatched space.</p>
+      </div>
+      <div class="step">
+        <p><strong>Measure a block that collides.</strong> Type <code>10.0.10.128/25</code>. It is a legal size, 128 addresses with 123 usable, and it is inside the range. The bench still turns it down, because it overlaps private-a: those addresses are the top half of a block that is already taken. Two subnets in one VPC can never share an address.</p>
+      </div>
+      <div class="step">
+        <p><strong>Find the edges.</strong> Three more, one at a time. <code>10.0.20.0/28</code> fits and gives 16 addresses, 11 usable: the smallest subnet there is. <code>10.0.12.0/29</code> is refused as too small, because a subnet must be /16 to /28. <code>10.1.0.0/24</code> is refused for a different reason: it is outside the VPC range. Notice the second number changed from 0 to 1, which puts the block in a different /16 altogether.</p>
+      </div>
+      <div class="step">
+        <p><strong>Place a new private pair and write it down.</strong> A future workload needs its own private subnets, one per zone, following rt-private. The first block is the one you already measured. Type the second one into the bench yourself and read what it prints before you accept it; a plan line you did not check is a guess.</p>
+        <div class="prompt-box good"><span class="label">★ Step 5 · two lines to add to the plan (constructed; check the second block in the bench)</span>SUBNET      CIDR            ZONE          ROUTE TABLE
+private-c   10.0.12.0/24    us-east-1a    rt-private
+private-d   10.0.13.0/24    us-east-1b    rt-private</div>
+      </div>
+      <div class="step">
+        <p><strong>Send one request from a private subnet.</strong> In the second bench, just below, choose the foundation "2 · Private subnets, no route out" and the request "Ingest job reads yesterday's parcel scans from the raw bucket". It prints "Blocked at the route table". Nothing is wrong with the job, its role or the bucket. The ingest job sits in a subnet that follows rt-private, S3 is not an address inside 10.0.0.0/16, and the table has no other line. You have built a network nothing can reach, and that so far can reach nothing. Session 3 buys the route back.</p>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="try" data-rungs="public,private" data-rung="private" data-req="raw-read"></div>
+
+    <div class="callout tip">
+      <p><strong>Plan the address range on paper before anything is created.</strong> A subnet plan is a table with four columns, and it fits on half a page. Written first, it lets someone else spot the overlap, the missing zone or the subnet with no route table while fixing it costs a line of text. Teams that keep their network as code keep this table in the same repository; writing that code is taught in <a href="https://phoebefu6.github.io/learn-terraform-with-phoebe/">Learn Terraform</a>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 3</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Sketch a /16 into blocks for a platform you know.</strong> One bar, a few blocks cut from it, one line per block: name, CIDR, zone, route table. Leave most of the bar empty on purpose and note what the free space is for.</li>
+      <li><strong>Find which of its subnets are private by asking about route tables.</strong> Do not accept the subnet's name as the answer. Ask whoever owns the network which table each subnet follows and whether that table has a route to an internet gateway.</li>
+      <li><strong>List what would break if the range had to be renumbered.</strong> Every workload, firewall rule and saved address that mentions the current range. The length of that list is the reason to plan the range once.</li>
+      <li><strong>Write the question "which hop said no" for a job that timed out.</strong> Pick one real timeout from the last few months and write down, in order, the security group, the route table and the target the call would have met. Mark the first one you cannot vouch for.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 2 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">1 · A subnet is created as 10.0.12.0/24. How many addresses can workloads in it actually use, and why?</p>
+      <button class="qopt" type="button">A · 256, because a /24 holds 256 addresses</button>
+      <button class="qopt" type="button">B · 128, because half of every subnet is held back for a second zone</button>
+      <button class="qopt" type="button">C · 251, because AWS reserves the first four addresses and the last one in every subnet</button>
+      <button class="qopt" type="button">D · 16, because /28 is the limit for a subnet</button>
+      <p class="qwhy">A /24 holds 256 addresses and five are reserved in every subnet: the network address, the VPC router, DNS, one for future use, and the last address.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">2 · What makes a subnet private?</p>
+      <button class="qopt" type="button">A · Its route table has no direct route to an internet gateway</button>
+      <button class="qopt" type="button">B · It was created with the private setting switched on</button>
+      <button class="qopt" type="button">C · Its name starts with "private"</button>
+      <button class="qopt" type="button">D · Its security group has no inbound rules</button>
+      <p class="qwhy">The subnet type is determined by routing. A security group controls which traffic may flow; it does not decide whether a path to the internet exists.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">3 · A job sends a request out and the reply is dropped on the way back in. The job's security group allows all outbound traffic and has no inbound rules. Where should you look first?</p>
+      <button class="qopt" type="button">A · The security group: it needs an inbound rule for the reply</button>
+      <button class="qopt" type="button">B · The internet gateway: it is too small for the traffic</button>
+      <button class="qopt" type="button">C · The five reserved addresses: the reply was sent to one of them</button>
+      <button class="qopt" type="button">D · The network ACL on the subnet: it is stateless, so return traffic must be allowed explicitly</button>
+      <p class="qwhy">A security group is stateful and lets the reply back automatically. A network ACL works at the subnet, keeps numbered allow and deny rules, and checks the reply as new traffic.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon VPC User Guide: CIDR blocks and subnet sizing</span><span class="note">Allowed block sizes for a VPC and a subnet, the five reserved addresses, one subnet in one Availability Zone; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon VPC User Guide: subnets and route tables</span><span class="note">Subnet type set by routing, public and private defined, the local route, the main route table, one table per subnet, longest prefix match; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon VPC User Guide: internet gateway</span><span class="note">What it is, and that the gateway itself carries no charge; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon VPC User Guide: security groups and network ACLs</span><span class="note">AWS's comparison table reproduced word for word, new and default security group rules, stateful against stateless, AWS's advice on which to lead with; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">AWS Glue: setting up network access</span><span class="note">Glue network interfaces receive private addresses only; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">IPv6, peering, Transit Gateway, network ACL rule design</span><span class="note">Named so you know they exist; not taught here. The in-page bench has no network ACLs and no IPv6</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; its VPC, four subnets, two route tables and the two planned subnets are invented for teaching</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 2 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>CIDR sizes</b><span>/16 is 65,536 addresses, /24 is 256, /28 is 16. Each step up in the number halves the block. VPCs and subnets run from /16 to /28.</span></div>
+      <div class="cheat-item"><b>Five reserved</b><span>The first four addresses and the last one in every subnet are never yours. A /24 gives 251 usable; a /28 gives 11.</span></div>
+      <div class="cheat-item"><b>One subnet, one zone</b><span>A subnet cannot span Availability Zones. Two zones means two blocks for every tier.</span></div>
+      <div class="cheat-item"><b>Private</b><span>A subnet whose route table has no direct route to an internet gateway. Ask which table it follows, never what it is called.</span></div>
+      <div class="cheat-item"><b>Most specific route wins</b><span>When two routes match, the smaller block is used. The local route always wins for an address inside the VPC.</span></div>
+      <div class="cheat-item"><b>Two firewalls</b><span>Security group: on the workload, stateful, allow only. Network ACL: on the subnet, stateless, numbered allow and deny.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>The private subnets are safe and stuck. Session 3 gives them a way out: first a NAT gateway and what it costs by the hour and by the gigabyte, then endpoints that carry the lake's S3 traffic privately and keep it off the NAT gateway's bill.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 2 of 6 · learn-aws-foundation-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="01-the-layer-everything-stands-on.html">← Prev: The layer everything stands on</a> &nbsp;·&nbsp; <a href="03-endpoints-instead-of-the-internet.html">Next: Endpoints instead of the internet →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/awf-sample.js?v=1"></script>
+<script src="../assets/awf-live.js?v=2"></script>
+<script src="../assets/app.js?v=1"></script>
+</body>
+</html>

@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 4 of 6. A role is two policies: who may become it and what it may do. Temporary credentials, OIDC federation for a pipeline with no stored keys, what a too-wide sub condition lets in, and the permissions boundary.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="Roles, trust and OIDC - learn aws foundation with phoebe">
+<meta property="og:description" content="Session 4 of 6. Read a trust policy and say who can assume the role: service principals, a GitLab pipeline with no stored key, and the one wildcard that lets an outside project in.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/04-roles-trust-and-oidc.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Roles, trust and OIDC - learn aws foundation with phoebe">
+<meta name="twitter:description" content="Session 4 of 6. Roles, trust policies, temporary credentials and OIDC: who can assume this role?">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 4 · Roles, trust and OIDC - learn aws foundation with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=2">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-aws-foundation-with-phoebe</a> / Session 4 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn AWS Foundation for Data Platforms with Phoebe · Session 4 of 6</div>
+    <h1>Roles, trust and <span class="accent">OIDC</span></h1>
+    <p class="sub">Most data people meet a role as a line someone told them to paste into a job's settings. It worked, so nobody opened it. Tonight we open it. A role turns out to be two short documents answering two different questions: who is allowed to become me, and what may I do once someone has. Get the first one wrong and it does not matter how careful the second one is.</p>
+    <div class="chip-row">
+      <span class="chip level">🟠 Stretch</span>
+      <span class="chip audience">Data leaders and analysts who have copied a role without reading it</span>
+      <span class="chip audience">Browser only, no AWS account needed</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Roles, OIDC, the boundary</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: who can assume this role?</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Sessions 2 and 3 answered the network half of the question: can this request get there? Tonight is the identity half: once the call arrives, who is asking, and are they allowed? We stay with the Constructed Ironbark Freight example: an invented parcel carrier with a Glue ingest job, a containerised data app and a GitLab.com pipeline that deploys both. Its three roles are invented; the rules they follow are AWS's, GitHub's and GitLab's own, read from their documentation on 2026-11-29. How to write the statements inside a permissions policy is a different skill and is taught in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">IAM policies as code</a>, with the basics in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/a3-who-can-touch-what.html">who can touch what</a>. Tonight belongs to roles and trust.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> A three-line reading habit for any role you inherit (who is trusted, by which door, under which conditions), and one tested fact about Ironbark's deploy role: written exactly, its trust condition admits 1 of 4 callers; with one wildcard in the wrong place it admits a project Ironbark does not own.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers a role as two policies, and temporary credentials</span>
+      <h2>A role is two answers on one card</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">An IAM user is a named account with a password or a key that lasts until someone deletes it. A role is different in kind. AWS's IAM guide calls it "an IAM identity that you can create in your account that has specific permissions", and adds that "a role is intended to be assumable by anyone who needs it". Nobody owns a role. A caller borrows it for a while, and the borrowing is what the two policies control. Here is the role Ironbark's ingest job runs as (Constructed Ironbark Freight example).</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 350" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The role ironbark-ingest-job drawn as one card with two halves. Left half, the trust policy, who may become me: glue.amazonaws.com. Right half, the permissions policy, what I may do: read ironbark-lake-raw, write ironbark-lake-curated. The Glue service asks to assume the role, passes the trust policy, receives temporary credentials that expire after 1 hour by default, and uses them on the permissions policy to reach the lake buckets. No key is stored.">
+        <defs>
+          <filter id="s4aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="52" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s4aHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s4aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s4aH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s4aL { font: 600 11px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s4aS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s4aA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s4aN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s4aA" x="20" y="34">CALLER</text>
+        <text class="s4aA" x="230" y="34">ROLE · ironbark-ingest-job</text>
+        <text class="s4aA" x="710" y="34">WHAT IT TOUCHES</text>
+
+        <g filter="url(#s4aSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="50" width="150" height="120" rx="10" transform="rotate(-0.5 95 110)" fill="#FFFFFF"/>
+          <rect x="230" y="50" width="210" height="120" rx="10" transform="rotate(0.2 440 110)" fill="#EEF4F7"/>
+          <rect x="440" y="50" width="210" height="120" rx="10" transform="rotate(0.2 440 110)" fill="#FFFFFF"/>
+          <rect x="710" y="50" width="150" height="120" rx="10" transform="rotate(0.5 785 110)" fill="url(#s4aHc)"/>
+          <rect x="230" y="214" width="420" height="70" rx="10" transform="rotate(-0.2 440 249)" fill="#FF9900"/>
+          <path d="M176 110 L224 110" marker-end="url(#s4aAr)"/>
+          <path d="M335 176 L335 208" marker-end="url(#s4aAr)"/>
+          <path d="M545 210 L545 178" marker-end="url(#s4aAr)"/>
+          <path d="M656 110 L704 110" marker-end="url(#s4aAr)"/>
+        </g>
+
+        <text class="s4aH" x="34" y="100">Glue service</text>
+        <text class="s4aS" x="34" y="118">runs the ingest job</text>
+
+        <text class="s4aH" x="246" y="78">Trust policy</text>
+        <text class="s4aS" x="246" y="96">who may become me</text>
+        <text class="s4aL" x="246" y="126">glue.amazonaws.com</text>
+        <text class="s4aS" x="246" y="144">a service, named exactly</text>
+
+        <text class="s4aH" x="456" y="78">Permissions policy</text>
+        <text class="s4aS" x="456" y="96">what I may do</text>
+        <text class="s4aL" x="456" y="126">read  ironbark-lake-raw</text>
+        <text class="s4aL" x="456" y="144">write ironbark-lake-curated</text>
+
+        <rect x="720" y="86" width="130" height="46" rx="6" fill="#FFFFFF"/>
+        <text class="s4aH" x="728" y="104">Lake buckets</text>
+        <text class="s4aS" x="728" y="122">raw and curated</text>
+
+        <text class="s4aH" x="196" y="98">1</text>
+        <text class="s4aH" x="347" y="197">2</text>
+        <text class="s4aH" x="557" y="197">3</text>
+        <text class="s4aH" x="676" y="98">4</text>
+
+        <text class="s4aH" x="246" y="237">Temporary credentials</text>
+        <text class="s4aS" x="246" y="255" style="fill:#16242E">an access key id, a secret access key and a security token</text>
+        <text class="s4aS" x="246" y="271" style="fill:#16242E">they expire after 1 hour by default</text>
+
+        <text class="s4aN" x="20" y="310">1 Glue asks to assume the role. 2 The trust policy says yes, so STS issues short-lived credentials.</text>
+        <text class="s4aN" x="20" y="328">3 The job presents them. 4 The permissions policy decides what it may touch. No key is stored.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the left half decides who gets in, the right half decides what they can do, and what passes between them has an expiry clock</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>Two policies, two questions<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Every role carries both halves. The AWS STS reference puts the split in one sentence: "a role trust policy that specifies who can assume the role, and a permissions policy that specifies what can be done with the role".</p>
+        <table class="clean">
+          <tr><th>Half</th><th>The question</th><th>AWS's own words</th></tr>
+          <tr><td><strong>Trust policy</strong></td><td>Who may become this role?</td><td>"A JSON policy document in which you define the principals that you trust to assume the role." It is required: every role has one</td></tr>
+          <tr><td><strong>Permissions policy</strong></td><td>Once assumed, what may the role do?</td><td>"Permissions policies are identity-based policies that define what actions and resources the role can use."</td></tr>
+        </table>
+        <p>A principal is simply "whoever is asking": a person, a service, another role. The trust policy names principals by type, and tonight you will meet four of them:</p>
+        <table class="clean">
+          <tr><th>Principal type</th><th>What it looks like</th><th>Ironbark's use</th></tr>
+          <tr><td>Service</td><td><code>glue.amazonaws.com</code> (AWS: "usually in the following format: service-name.amazonaws.com")</td><td>The ingest job's role trusts Glue</td></tr>
+          <tr><td>Account</td><td><code>arn:aws:iam::111122223333:root</code></td><td>None tonight; see the self-study card</td></tr>
+          <tr><td>Role</td><td>The full name (ARN) of another role</td><td>None tonight</td></tr>
+          <tr><td>Federated</td><td>An outside identity provider registered in the account</td><td>The deploy role trusts gitlab.com. Part 2</td></tr>
+        </table>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Temporary credentials and their clock<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>STS, the AWS Security Token Service, is the AWS service that hands out temporary credentials. Its <code>AssumeRole</code> call is the borrowing itself. The STS reference says what comes back: "These temporary credentials consist of an access key ID, a secret access key, and a security token." The token is the part a stored key never has, and it carries an expiry.</p>
+        <table class="clean">
+          <tr><th>Setting</th><th>What the AWS documentation states</th></tr>
+          <tr><td>Default session length</td><td>"By default, the value is set to 3600 seconds."</td></tr>
+          <tr><td>What a caller may ask for</td><td>"The value specified can range from 900 seconds (15 minutes) up to the maximum session duration set for the role."</td></tr>
+          <tr><td>The role's own maximum</td><td>"The maximum session duration setting can have a value from 1 hour to 12 hours." Leave it alone and "the default maximum of 1 hour is applied"</td></tr>
+          <tr><td>Role chaining</td><td>"Role chaining is when you use a role to assume a second role", and it "limits your AWS CLI or AWS API role session to a maximum of one hour"</td></tr>
+        </table>
+        <p>That last row surprises people. A long nightly job that hops from one role into a second cannot ask for more than an hour on the second: the AWS guide says that if you "provide a DurationSeconds parameter value greater than one hour, the operation fails".</p>
+        <p>The direction of travel is not in doubt. A heading on AWS's IAM best-practices page reads "Require workloads to use temporary credentials with IAM roles to access AWS", and the page adds: "Where possible, we recommend relying on temporary credentials instead of creating long-term credentials such as access keys."</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>What :root means in a trust policy, and why wildcards are refused in a principal ARN<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p><strong>The :root that is not the root user.</strong> A trust policy that names <code>arn:aws:iam::111122223333:root</code> looks as if it trusts one all-powerful login. It does not. AWS's Principal reference says: "Using the account ARN in the Principal element does not limit permissions to only the root user of the account." It trusts the account as a whole, and then "an administrator in that account must then grant access to an identity (IAM user or role) in that account". Read it as "this account's administrators may decide who uses me".</p>
+        <p><strong>No half-wildcards in a principal.</strong> You might hope to trust "every role whose name starts with ironbark-". The IAM guide closes that door for trust policies: "you cannot specify a wildcard (*) as part of an ARN in the principal element". A full wildcard is a different matter and a worse one. The same reference says: "We strongly recommend that you do not use a wildcard (*) in the Principal element of a resource-based policy with an Allow effect". Services cannot be wildcarded either: the service principal "can't be "Service": "*"".</p>
+        <p>So the principal line is always a short list of exact names. The fine-grained narrowing happens one line lower, in the conditions, which is where Part 3 goes looking for trouble.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The alternative is a key in a settings page.</strong> AWS's IAM guide describes a role by what it lacks: it "does not have standard long-term credentials such as a password or access keys associated with it". Ironbark's first foundation did the opposite. On the bench's first rung, "1 · Public subnets, stored keys", the scorecard counts 3 stored access keys: strings pasted into a job, an app and a pipeline, each valid until somebody remembers to rotate it. Nothing about a stored key says who is holding it today.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers OIDC federation: a pipeline that deploys with no stored keys</span>
+      <h2>A pipeline that proves who it is</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A Glue job runs inside AWS, so AWS already knows what it is. A CI pipeline (the automation that builds and deploys code on every change) runs somewhere else, and for years the only way in was a stored access key. OIDC, short for OpenID Connect, replaces the key with a statement. The CI system signs a short-lived token saying which project and which branch is running right now; AWS is told once to trust that signer; and a role's trust policy decides which statements are good enough. Ironbark's pipeline lives in the GitLab.com project <code>ironbark-freight/data-platform</code> (Constructed Ironbark Freight example).</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The token exchange in four moves. 1: the pipeline job asks GitLab.com for an ID token. 2: GitLab returns a signed token whose claims are iss gitlab.com, aud sts.amazonaws.com and sub project_path:ironbark-freight/data-platform:ref_type:branch:ref:main. 3: the job calls AWS STS AssumeRoleWithWebIdentity with the token. 4: STS checks the role's trust policy conditions against the claims, aud and sub, and returns temporary credentials. No stored key appears anywhere.">
+        <defs>
+          <filter id="s4bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="64" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s4bHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s4bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s4bH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s4bL { font: 600 11px Inter, sans-serif; fill: #16242E; }
+          .s4bM { font: 400 11px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s4bS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s4bN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <g filter="url(#s4bSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="44" width="190" height="82" rx="10" transform="rotate(-0.4 115 85)" fill="#FFFFFF"/>
+          <rect x="345" y="44" width="190" height="82" rx="10" transform="rotate(0.4 440 85)" fill="#EEF4F7"/>
+          <rect x="670" y="44" width="190" height="82" rx="10" transform="rotate(-0.4 765 85)" fill="#FFFFFF"/>
+          <path d="M339 66 L218 66" marker-end="url(#s4bAr)"/>
+          <path d="M216 106 L337 106" marker-end="url(#s4bAr)"/>
+          <path d="M541 66 L662 66" marker-end="url(#s4bAr)"/>
+          <path d="M664 106 L543 106" marker-end="url(#s4bAr)"/>
+          <rect x="20" y="164" width="560" height="92" rx="10" transform="rotate(0.15 300 210)" fill="#FF9900"/>
+          <rect x="610" y="164" width="250" height="92" rx="10" transform="rotate(-0.3 735 210)" fill="#EEF4F7"/>
+          <path d="M440 131 L440 158"/>
+          <path d="M765 131 L765 158" marker-end="url(#s4bAr)"/>
+        </g>
+
+        <text class="s4bH" x="36" y="80">GitLab.com</text>
+        <text class="s4bS" x="36" y="98">signs a token for each job</text>
+        <text class="s4bH" x="361" y="80">Pipeline job</text>
+        <text class="s4bS" x="361" y="98">data-platform, branch main</text>
+        <text class="s4bH" x="686" y="80">AWS STS</text>
+        <text class="s4bS" x="686" y="98">AssumeRoleWithWebIdentity</text>
+
+        <text class="s4bL" x="232" y="55">1 · ask</text>
+        <text class="s4bL" x="232" y="125">2 · ID token</text>
+        <text class="s4bL" x="556" y="55">3 · token</text>
+        <text class="s4bL" x="556" y="125">4 · credentials</text>
+
+        <text class="s4bH" x="36" y="187">The ID token carries claims</text>
+        <text class="s4bM" x="36" y="207">iss  gitlab.com</text>
+        <text class="s4bM" x="36" y="225">aud  sts.amazonaws.com</text>
+        <text class="s4bM" x="36" y="243">sub  project_path:ironbark-freight/data-platform:ref_type:branch:ref:main</text>
+
+        <text class="s4bH" x="624" y="187">Trust policy of the role</text>
+        <text class="s4bS" x="624" y="207">aud equals sts.amazonaws.com?</text>
+        <text class="s4bS" x="624" y="225">sub equals this project, main?</text>
+        <text class="s4bS" x="624" y="243">both yes: credentials issued</text>
+
+        <text class="s4bN" x="20" y="280">No stored key anywhere in this picture: the token is signed per job and the credentials expire.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the pipeline never holds an AWS secret; it holds a signed statement about itself, and the trust policy decides whether that statement is enough</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The token says who is running<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Three things have to exist before the four moves in the figure work.</p>
+        <table class="clean">
+          <tr><th>Piece</th><th>What it is</th><th>From the documentation</th></tr>
+          <tr><td>An IAM OIDC identity provider</td><td>A one-time record in the AWS account saying "tokens signed by this issuer may be considered"</td><td>AWS describes these as "entities in IAM that describe an external identity provider (IdP) service that supports the OpenID Connect (OIDC) standard". The provider "must be in the same account as the role that trusts it"</td></tr>
+          <tr><td>A Federated principal</td><td>The role's trust policy names that provider, not a person or a service</td><td>AWS: "An OIDC federated principal is the principal used when calling AWS STS AssumeRoleWithWebIdentity API with a JSON web token (JWT)"</td></tr>
+          <tr><td>The action</td><td>A different door from the one Glue used</td><td>AWS: "For the Action element, use the sts:AssumeRoleWithWebIdentity action."</td></tr>
+        </table>
+        <p>Here is Ironbark's deploy role, modelled on the example trust policy in GitLab's documentation. Read it for the three lines that matter (Principal, Action, Condition); the statement grammar around them is covered in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">IAM policies as code</a>.</p>
+        <div class="prompt-box good"><span class="label">★ Trust policy of ironbark-deploy (constructed, modelled on the GitLab documentation example)</span>{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/gitlab.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "gitlab.com:aud": "sts.amazonaws.com",
+          "gitlab.com:sub": "project_path:ironbark-freight/data-platform:ref_type:branch:ref:main"
+        }
+      }
+    }
+  ]
+}</div>
+        <p>GitLab states the purpose plainly: to "retrieve temporary credentials from AWS without storing secrets". GitHub's page says the same of its own pipelines: "without needing to store the AWS credentials as long-lived GitHub secrets".</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Two claims the trust policy must check: aud and sub<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A claim is one field inside the signed token. Two of them carry the weight.</p>
+        <table class="clean">
+          <tr><th>Claim</th><th>Plain meaning</th><th>What to know</th></tr>
+          <tr><td><code>aud</code> (audience)</td><td>Who the token was made for</td><td>AWS: "The aud claim must match the Audience value when creating your IAM OIDC identity provider." Ironbark uses <code>sts.amazonaws.com</code></td></tr>
+          <tr><td><code>sub</code> (subject)</td><td>Who is running: the project, and the branch or tag</td><td>On GitLab the default format is <code>project_path:{group}/{project}:ref_type:{type}:ref:{branch_name}</code></td></tr>
+        </table>
+        <p>In the trust policy each claim becomes a condition key: the provider's host, a colon, then the claim, as in <code>gitlab.com:sub</code>. AWS's wording for the audience key is to "use the fully qualified URL of the OIDC IdP with the aud context key".</p>
+        <p>Think about what each check rules out. Without <code>aud</code>, a token minted for some other service could be replayed at AWS. Without <code>sub</code>, the role trusts everything the issuer signs, and on a shared service like GitLab.com the issuer signs for every project on the platform, not only yours. GitHub's documentation makes the same point about its own tokens: "you must define at least one condition, so that untrusted repositories can't request access tokens for your cloud resources".</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>GitHub and GitLab side by side<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The mechanism is the same on both; the strings differ. Everything in the table is from GitHub's and GitLab's own documentation.</p>
+        <table class="clean">
+          <tr><th></th><th>GitHub Actions</th><th>GitLab CI/CD</th></tr>
+          <tr><td><strong>Provider URL</strong></td><td><code>https://token.actions.githubusercontent.com</code></td><td>"The address of your GitLab instance, such as https://gitlab.com or http://gitlab.example.com." It "must be publicly accessible"</td></tr>
+          <tr><td><strong>Audience</strong></td><td>"Use sts.amazonaws.com if you are using the official action."</td><td>"often sts.amazonaws.com or your GitLab instance URL". No single fixed value is stated</td></tr>
+          <tr><td><strong>sub for a branch</strong></td><td><code>repo:ORG-NAME/REPO-NAME:ref:refs/heads/BRANCH-NAME</code></td><td><code>project_path:{group}/{project}:ref_type:{type}:ref:{branch_name}</code></td></tr>
+          <tr><td><strong>Keyword that requests the token</strong></td><td><code>permissions:</code> with <code>id-token: write</code></td><td><code>id_tokens:</code> on the job</td></tr>
+        </table>
+        <p><strong>Three details worth knowing before you copy an old example.</strong></p>
+        <ul>
+          <li>GitHub's <code>id-token: write</code> sounds alarming and is not a write grant: GitHub says it "does not give the workflow permission to modify or write to any resources". It only lets the job ask for the token.</li>
+          <li>GitHub's sub changes shape with the trigger: branch, environment, pull request and tag each have their own format. And since 2026 there is a new one. GitHub: "For repositories created after July 15, 2026, or that have opted in to immutable subject claims, the sub claim includes immutable owner and repository IDs". An exact-match condition copied from an older repository will not match a newer one.</li>
+          <li>On GitLab, older guides use a variable that no longer exists. GitLab: "CI_JOB_JWT_V2 was removed in GitLab 17.0. Use ID tokens instead."</li>
+        </ul>
+        <p>Writing the pipeline file itself is a pipeline skill, taught in <a href="https://phoebefu6.github.io/learn-gitlab-with-phoebe/">Learn GitLab</a>. The only part of the pipeline this page owns is the trust between it and an AWS role.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>IAM now refuses a trust policy that skips the sub check.</strong> For shared providers AWS no longer leaves this to good habits. Its guide on creating a role for OIDC federation says that for GitHub "IAM checks the role trust policy condition to verify that the condition key token.actions.githubusercontent.com:sub is present" and "that its value is not solely a wildcard character (* and ?) or null". If the check fails, "the request will fail and return an error"; a companion page names it: "the role creation or update will fail with a MalformedPolicyDocument error". GitLab is in the same table of providers, with the required key <code>gitlab.com:sub</code>. Two honest footnotes. First, older roles are untouched: "Identity-provider controls will not be evaluated by IAM for existing OIDC role trust policies." Second, the two vendors do not describe it the same way: GitHub's page says IAM "recommends that users evaluate the IAM condition key", while AWS's page says the request will fail. When they differ, the AWS page describes what AWS does.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers a too-wide condition, and permissions boundaries in one card</span>
+      <h2>One wildcard, and a ceiling above the role</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The save check in Part 2 stops the laziest mistake: a sub condition of nothing but a star. It does not stop the plausible one. A pattern only has to contain something other than wildcards to be saved, and plenty of patterns that look specific are wide open in the one place that matters. Take four callers who might ask for Ironbark's deploy role (Constructed Ironbark Freight example) and three ways of writing the condition.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 346" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Four callers against three ways of writing the gitlab.com sub condition. Exact StringEquals on project_path:ironbark-freight/data-platform:ref_type:branch:ref:main admits only Ironbark's pipeline on main: 1 of 4. StringLike project_path:ironbark-freight/* admits Ironbark's pipeline on main, the same project on a feature branch and another Ironbark project on main, and refuses the outside project: 3 of 4. StringLike project_path:*:ref_type:branch:ref:main admits Ironbark's pipeline on main, another Ironbark project on main and the outside project outsider-labs/scratch on main, and refuses Ironbark's own feature branch: 3 of 4. The outside project being admitted is highlighted in orange.">
+        <defs>
+          <filter id="s4cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="76" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .s4cH { font: 800 12px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s4cL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s4cC { font: 400 12px Inter, sans-serif; fill: #4D5E69; text-anchor: middle; }
+          .s4cS { font: 400 11px ui-monospace, Menlo, monospace; fill: #4D5E69; }
+          .s4cA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s4cV { font: 800 14px Inter, sans-serif; fill: #2B4A5E; text-anchor: middle; }
+          .s4cN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s4cA" x="20" y="34">FOUR CALLERS</text>
+        <text class="s4cA" x="320" y="34">STRINGEQUALS</text>
+        <text class="s4cS" x="320" y="54">the exact sub value</text>
+        <text class="s4cA" x="500" y="34">STRINGLIKE</text>
+        <text class="s4cS" x="500" y="54">ironbark-freight/*</text>
+        <text class="s4cA" x="680" y="34">STRINGLIKE</text>
+        <text class="s4cS" x="680" y="54">*:...:branch:ref:main</text>
+
+        <g filter="url(#s4cSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="76" width="280" height="42" rx="8" transform="rotate(-0.2 160 97)" fill="#FFFFFF"/>
+          <rect x="20" y="128" width="280" height="42" rx="8" transform="rotate(0.2 160 149)" fill="#FFFFFF"/>
+          <rect x="20" y="180" width="280" height="42" rx="8" transform="rotate(-0.2 160 201)" fill="#FFFFFF"/>
+          <rect x="20" y="232" width="280" height="42" rx="8" transform="rotate(0.2 160 253)" fill="#FFFFFF"/>
+
+          <rect x="320" y="76" width="170" height="42" rx="8" fill="#EEF4F7"/>
+          <rect x="500" y="76" width="170" height="42" rx="8" fill="#EEF4F7"/>
+          <rect x="680" y="76" width="170" height="42" rx="8" fill="#EEF4F7"/>
+
+          <rect x="320" y="128" width="170" height="42" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="500" y="128" width="170" height="42" rx="8" fill="#EEF4F7"/>
+          <rect x="680" y="128" width="170" height="42" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+
+          <rect x="320" y="180" width="170" height="42" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="500" y="180" width="170" height="42" rx="8" fill="#EEF4F7"/>
+          <rect x="680" y="180" width="170" height="42" rx="8" fill="#EEF4F7"/>
+
+          <rect x="320" y="232" width="170" height="42" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="500" y="232" width="170" height="42" rx="8" fill="#FFFFFF" stroke-dasharray="5 5"/>
+          <rect x="680" y="232" width="170" height="42" rx="8" fill="#FF9900"/>
+        </g>
+
+        <text class="s4cL" x="34" y="102">Ironbark's pipeline, main</text>
+        <text class="s4cL" x="34" y="154">Same project, a feature branch</text>
+        <text class="s4cL" x="34" y="206">Another Ironbark project, main</text>
+        <text class="s4cL" x="34" y="258">An outside project, main</text>
+
+        <text class="s4cH" x="405" y="102">admitted</text>
+        <text class="s4cH" x="585" y="102">admitted</text>
+        <text class="s4cH" x="765" y="102">admitted</text>
+
+        <text class="s4cC" x="405" y="154">refused</text>
+        <text class="s4cH" x="585" y="154">admitted</text>
+        <text class="s4cC" x="765" y="154">refused</text>
+
+        <text class="s4cC" x="405" y="206">refused</text>
+        <text class="s4cH" x="585" y="206">admitted</text>
+        <text class="s4cH" x="765" y="206">admitted</text>
+
+        <text class="s4cC" x="405" y="258">refused</text>
+        <text class="s4cC" x="585" y="258">refused</text>
+        <text class="s4cH" x="765" y="258">admitted</text>
+
+        <text class="s4cA" x="20" y="300">CALLERS ADMITTED</text>
+        <text class="s4cV" x="405" y="301">1 of 4</text>
+        <text class="s4cV" x="585" y="301">3 of 4</text>
+        <text class="s4cV" x="765" y="301">3 of 4</text>
+
+        <text class="s4cN" x="20" y="326">Columns two and three both admit 3 of 4. Only the third lets in a project Ironbark does not own.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the count does not tell you which pattern is dangerous; the orange cell does: a wildcard where the project path was admits a stranger</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>One wildcard, and who walks in<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Read the third column again. The pattern <code>project_path:*:ref_type:branch:ref:main</code> was probably written by someone thinking "only the main branch may deploy". That part works: Ironbark's own feature branch is refused. But the star sits where the project path was, so the condition now says "any project on GitLab.com, as long as it runs from a branch called main". Every GitLab.com project with a main branch qualifies. And IAM saves it, because the value is not only wildcards.</p>
+        <p>The bench in session 6 runs exactly this edit. On "Break · widen the OIDC sub condition" it prints <code>Got in: project_path:outsider-labs/scratch:ref_type:branch:ref:main assumed ironbark-deploy</code>, and the count of must-block requests held falls to 1 of 2.</p>
+        <p><strong>How tight should the condition be? The official sources do not agree.</strong></p>
+        <table class="clean">
+          <tr><th>Source</th><th>What it says</th><th>Who that admits</th></tr>
+          <tr><td>AWS, on creating a role for OIDC federation</td><td>"We recommend that you limit the condition to a specific set of repositories or branches within your GitHub organization."</td><td>Named repositories or branches only</td></tr>
+          <tr><td>GitHub, in its own example trust policy</td><td><code>StringLike</code> with <code>repo:octo-org/octo-repo:*</code></td><td>Every branch, pull request and environment of that one repository</td></tr>
+          <tr><td>GitLab, in its filter examples</td><td>Both an exact project and branch, and group-wide forms such as <code>project_path:mygroup/*:ref_type:branch:ref:main</code></td><td>One project and branch, or every project in the group</td></tr>
+        </table>
+        <p>Neither side is careless. A wildcard after your own repository name trusts everyone who can push a branch there; an exact branch trusts only what your branch protection lets through. Which is right depends on who can create branches in your project and what the role can do. What no official example does is put the wildcard where the organisation or project path goes.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The permissions boundary: a ceiling, not a grant<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A tight trust policy controls who becomes the role. A permissions boundary controls the most the role can ever do, whatever its own permissions policy says. AWS defines it as a way to "set the maximum permissions that an identity-based policy can grant to an IAM entity". With a boundary attached, the role can "perform only the actions that are allowed by both its identity-based policies and its permissions boundaries". AWS's summary: "The effective permissions are the intersection of both policy types."</p>
+        <p>The part people get backwards: a boundary gives nothing. In AWS's words, "it limits the user's permissions but does not provide permissions on its own". The boundaries page has a worked example to prove it: the boundary allows S3, CloudWatch and EC2, the identity policy allows only <code>iam:CreateUser</code>, and the verdict is "Given these two policies, Shirley does not have permission to perform any operations in AWS." Nothing appears in both, so nothing is allowed.</p>
+        <p>Ironbark's deploy role carries the boundary <code>ironbark-platform-boundary</code>. The role's own policy still has a leftover line allowing every IAM action. On the bench's rung "6 · + OIDC deploy role, tight sub", the request "The same CI pipeline tries to create an IAM user" is decided at the permissions boundary. On rungs 1 to 5 there is no role and no boundary, only a stored key with that same leftover line, and the request gets in.</p>
+        <p>One sentence on the rest of the rulebook, because you will hear it: "An explicit deny overrides an explicit allow." The full order in which AWS weighs policies is its own subject, with a bench to practise on, in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b8-the-iam-and-cost-bench.html">the IAM and cost bench</a>.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The confused deputy and the external ID<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The wide sub condition is one case of an older problem. AWS's guide names it the confused deputy: "an entity that doesn't have permission to perform an action can coerce a more-privileged entity to perform the action". The deputy (a shared service that many customers use) is trusted by your role, and someone else persuades the deputy to act against your account.</p>
+        <p>For roles handed to an outside vendor, the classic defence is an external ID: a value the vendor assigns to you, which your trust policy requires through the condition key <code>sts:ExternalId</code> on the <code>sts:AssumeRole</code> action. AWS: "The primary function of the external ID is to address and prevent the confused deputy problem." The detail that makes it work is who chooses the value. In AWS's example, "you get it from Example Corp and you don't come up with it on your own".</p>
+        <p>The sub claim plays the same part for a CI pipeline: a value the shared service asserts about the caller, which your trust policy must pin down. When the trusted party is an AWS service, AWS recommends the condition keys <code>aws:SourceArn</code> and <code>aws:SourceAccount</code> for the same purpose.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>Two official pages, two different widths.</strong> GitHub's documentation shows a trust policy whose sub condition ends in a star, and explains that it is there "to allow any branch, pull request merge branch, or environment from the octo-org/octo-repo organization and repository to assume a role in AWS". AWS's page on the same setup says: "We recommend that you limit the condition to a specific set of repositories or branches within your GitHub organization." Both are current, both are official, and a team copying either can say it followed the documentation. The useful question is not which page to copy but who each condition admits, and that is what the build-along makes you count.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Read a trust policy and say who can assume it</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">You have inherited three roles (Constructed Ironbark Freight example). Nobody left notes. For each one you will say, in one sentence, who can become it. Then you will take the deploy role's condition and loosen it one step at a time, counting who gets in at each step. The matching in the first widget is the engine's own teaching model of string conditions; real trust policies are evaluated by AWS STS.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 286" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The trust policy of ironbark-deploy drawn as three lines, read in order. 1, who is trusted: Principal, Federated, the gitlab.com OIDC provider in account 111122223333. 2, by which door: Action, sts:AssumeRoleWithWebIdentity. 3, under which conditions: aud equals sts.amazonaws.com and sub equals the exact project and branch.">
+        <defs>
+          <filter id="s4dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="88" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <marker id="s4dAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s4dH { font: 800 13px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s4dL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s4dM { font: 400 11px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s4dS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s4dA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s4dN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s4dA" x="20" y="30">TRUST POLICY OF ironbark-deploy, READ IN THIS ORDER</text>
+
+        <g filter="url(#s4dSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="44" cy="77" r="18" fill="#FF9900"/>
+          <circle cx="44" cy="143" r="18" fill="#FF9900"/>
+          <circle cx="44" cy="209" r="18" fill="#FF9900"/>
+          <path d="M44 99 L44 121" marker-end="url(#s4dAr)"/>
+          <path d="M44 165 L44 187" marker-end="url(#s4dAr)"/>
+          <rect x="260" y="50" width="600" height="54" rx="10" transform="rotate(-0.15 560 77)" fill="#EEF4F7"/>
+          <rect x="260" y="116" width="600" height="54" rx="10" transform="rotate(0.15 560 143)" fill="#EEF4F7"/>
+          <rect x="260" y="182" width="600" height="54" rx="10" transform="rotate(-0.15 560 209)" fill="#EEF4F7"/>
+        </g>
+
+        <text class="s4dH" x="44" y="82">1</text>
+        <text class="s4dH" x="44" y="148">2</text>
+        <text class="s4dH" x="44" y="214">3</text>
+
+        <text class="s4dL" x="74" y="74">Who is trusted</text>
+        <text class="s4dS" x="74" y="91">the GitLab.com provider</text>
+        <text class="s4dL" x="74" y="140">By which door</text>
+        <text class="s4dS" x="74" y="157">a signed identity token</text>
+        <text class="s4dL" x="74" y="206">Under which conditions</text>
+        <text class="s4dS" x="74" y="223">one project, one branch</text>
+
+        <text class="s4dA" x="276" y="71">PRINCIPAL</text>
+        <text class="s4dM" x="276" y="91">Federated: arn:aws:iam::111122223333:oidc-provider/gitlab.com</text>
+        <text class="s4dA" x="276" y="137">ACTION</text>
+        <text class="s4dM" x="276" y="157">sts:AssumeRoleWithWebIdentity</text>
+        <text class="s4dA" x="276" y="203">CONDITION</text>
+        <text class="s4dM" x="276" y="223">aud equals sts.amazonaws.com · sub equals the exact project and branch</text>
+
+        <text class="s4dN" x="20" y="262">Three lines answer "who can assume this role". Everything else in the document is grammar.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - Principal, Action, Condition: the same three lines, in the same order, for every role you will ever inherit</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Read three trust policies.</strong> Each is shown with only the three lines that matter. For each, say one sentence out loud: "This role can be assumed by ... through ... when ...". Do it before reading on; the answers are in the tip at the end of this section.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · three trust policies, three lines each (constructed)</span>ironbark-ingest-job
+  Principal   Service: glue.amazonaws.com
+  Action      sts:AssumeRole
+  Condition   (none)
+
+ironbark-app-task
+  Principal   Service: ecs-tasks.amazonaws.com
+  Action      sts:AssumeRole
+  Condition   (none)
+
+ironbark-deploy
+  Principal   Federated: arn:aws:iam::111122223333:oidc-provider/gitlab.com
+  Action      sts:AssumeRoleWithWebIdentity
+  Condition   StringEquals
+                gitlab.com:aud = sts.amazonaws.com
+                gitlab.com:sub = project_path:ironbark-freight/data-platform:ref_type:branch:ref:main</div>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="sub" data-pattern="project_path:ironbark-freight/data-platform:ref_type:branch:ref:main"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Start exact.</strong> Leave the operator on StringEquals and the value as it loaded. The widget tests four callers against it and prints "1 of 4 callers can assume the role": Ironbark's pipeline on its main branch, and nobody else. These are the four tokens it tries.</p>
+        <div class="prompt-box good"><span class="label">★ Step 2 · the sub claim each of the four callers presents (constructed)</span>Ironbark's pipeline, main branch       project_path:ironbark-freight/data-platform:ref_type:branch:ref:main
+Ironbark's pipeline, a feature branch  project_path:ironbark-freight/data-platform:ref_type:branch:ref:feature/new-loader
+Another Ironbark project, main branch  project_path:ironbark-freight/website:ref_type:branch:ref:main
+An outside project, main branch        project_path:outsider-labs/scratch:ref_type:branch:ref:main</div>
+      </div>
+      <div class="step">
+        <p><strong>Loosen it inside your own walls.</strong> Switch the operator to StringLike (the operator that understands wildcards) and type <code>project_path:ironbark-freight/data-platform:ref_type:branch:ref:*</code>. The widget prints 2 of 4: any branch of the one project. Now type <code>project_path:ironbark-freight/*</code>. It prints 3 of 4: every Ironbark project, every branch. The outside project is still refused. Wider than it needs to be, but the strangers stay out.</p>
+      </div>
+      <div class="step">
+        <p><strong>Now put the wildcard in the wrong place.</strong> Type <code>project_path:*:ref_type:branch:ref:main</code>. The count is 3 of 4 again, and that is the trap: the same number, a different three. Read the list. The outside project is admitted, while Ironbark's own feature branch is refused. A reviewer who only checked "does it still mention main?" would approve this change.</p>
+      </div>
+      <div class="step">
+        <p><strong>Try the laziest value.</strong> Replace the whole value with a single <code>*</code>. The widget prints "IAM refuses to save this trust policy". This is the identity-provider control from Part 2: for gitlab.com the sub condition must be present and must not be only wildcards. Notice what it did not do. It would not have stopped step 4, because that pattern contains other characters. The control catches a missing check, not a wide one.</p>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="try" data-rungs="ecr,oidc,wide" data-rung="oidc" data-req="outsider"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Watch the same edit on the whole foundation.</strong> This second widget walks a request hop by hop. It loads on the foundation "6 · + OIDC deploy role, tight sub" with the request "A pipeline in an outside project (outsider-labs/scratch, main) asks for the deploy role": blocked at the trust policy. Switch the foundation to "Break · widen the OIDC sub condition": the same request now arrives. Go back to rung 6 and choose the request "The same CI pipeline tries to create an IAM user": blocked at the permissions boundary, even though the pipeline is the right pipeline. Last, choose "5 · + ECR interface endpoints", the rung before the role existed: the request arrives, on the stored key. Read what the widget prints for the caller each time.</p>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Principal, Action, Condition: in that order, out loud, for every role you inherit.</strong> For step 1 the sentences are: <code>ironbark-ingest-job</code> can be assumed by the Glue service, through AssumeRole, with no further condition. <code>ironbark-app-task</code> can be assumed by the ECS tasks service, the same way. <code>ironbark-deploy</code> can be assumed by a token signed by gitlab.com, through AssumeRoleWithWebIdentity, only when the token was made for sts.amazonaws.com and comes from the main branch of ironbark-freight/data-platform. If you cannot finish the sentence for a role, you have found the thing to ask about.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 5</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Read one real trust policy.</strong> Find one role you depend on at work, ask whoever owns it to show you its trust policy, and read it in the three-line order: who is trusted, by which door, under which conditions. Write the one sentence.</li>
+      <li><strong>List the stored keys.</strong> Write down every stored access key your platform still uses, and next to each, what would replace it: a service role, or OIDC from the pipeline. "I do not know yet" is an allowed entry.</li>
+      <li><strong>Write your own sub value.</strong> For your CI system, write the exact sub value for the one project and the one branch that should be allowed to deploy. Use the format table in Part 2. No wildcards.</li>
+      <li><strong>Name one forbidden action.</strong> Name one action your pipeline must never perform, whatever its policy says. That is your first candidate for a permissions boundary.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 4 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">1 · A role has a trust policy and a permissions policy. What does each one decide?</p>
+      <button class="qopt" type="button">A · The trust policy decides which buckets the role can read; the permissions policy decides how long sessions last</button>
+      <button class="qopt" type="button">B · They are two copies of the same rules, kept for safety</button>
+      <button class="qopt" type="button">C · The trust policy decides who can assume the role; the permissions policy decides what can be done with it</button>
+      <button class="qopt" type="button">D · The trust policy applies to people and the permissions policy applies to services</button>
+      <p class="qwhy">Who, then what. The trust policy names the principals allowed to become the role; the permissions policy lists the actions and resources the role can use once assumed.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">2 · Which condition on gitlab.com:sub lets an outside project assume Ironbark's deploy role, and why does IAM still save it?</p>
+      <button class="qopt" type="button">A · StringLike project_path:*:ref_type:branch:ref:main. IAM only refuses a value made of nothing but wildcards</button>
+      <button class="qopt" type="button">B · StringEquals with the exact project and branch. IAM cannot check exact values</button>
+      <button class="qopt" type="button">C · StringLike project_path:ironbark-freight/*. IAM treats a group wildcard as public</button>
+      <button class="qopt" type="button">D · StringLike with a single *. IAM saves any pattern on an existing provider</button>
+      <p class="qwhy">The wildcard sits where the project path was, so any GitLab.com project on a main branch matches. The save check looks for a present, not-only-wildcards sub; it does not judge how wide the pattern is. A single * is the one value it refuses.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">3 · The deploy role's own policy allows every IAM action. Its permissions boundary does not allow creating users. The pipeline tries to create an IAM user. What happens?</p>
+      <button class="qopt" type="button">A · It succeeds: the role's own policy wins over the boundary</button>
+      <button class="qopt" type="button">B · It succeeds: the boundary adds its permissions to the role's</button>
+      <button class="qopt" type="button">C · It fails at the trust policy, because the pipeline is the wrong caller</button>
+      <button class="qopt" type="button">D · It is refused: the boundary is a ceiling, only actions allowed by both are allowed, and the boundary grants nothing itself</button>
+      <p class="qwhy">Effective permissions are the intersection of the two. The trust policy let the right pipeline in; the boundary is the hop that decided this request.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">IAM User Guide: roles, trust policies, principals</span><span class="note">What a role is, trust policy against permissions policy, principal types, the account principal ending :root, wildcards in a principal, best practice on temporary credentials, the confused deputy; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">AWS STS API reference</span><span class="note">AssumeRole and what it returns, session duration defaults and limits, role chaining; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">IAM User Guide: OIDC federation</span><span class="note">OIDC identity providers, AssumeRoleWithWebIdentity, aud and sub condition keys, identity-provider controls for shared providers; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">GitHub and GitLab OIDC documentation</span><span class="note">Provider URLs, audiences, sub claim formats, id-token: write and id_tokens, the 2026 immutable-id change on GitHub, the removed GitLab variable; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">IAM User Guide: permissions boundaries</span><span class="note">Maximum permissions, intersection, grants nothing alone, the worked example; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Policy syntax, evaluation order and how tight a sub should be</span><span class="note">Statement syntax and full evaluation logic are linked to Learn AWS, not taught here. The width of a sub condition is contested between official pages: both positions shown, not resolved</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; its roles, trust policies, GitLab project, four callers and every widget count are invented for teaching. The sub widget's matching is a teaching model</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 4 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>A role is two policies</b><span>Trust policy: who may become it. Permissions policy: what it may do. No password, no stored key.</span></div>
+      <div class="cheat-item"><b>Temporary credentials</b><span>A key id, a secret key and a token with an expiry. 1 hour by default; role chaining is capped at one hour.</span></div>
+      <div class="cheat-item"><b>OIDC</b><span>The pipeline presents a signed token with aud and sub claims. AWS trusts the issuer once. No stored key.</span></div>
+      <div class="cheat-item"><b>Write the sub exactly</b><span>One project, one branch, StringEquals. Never a wildcard where the project or organisation path goes.</span></div>
+      <div class="cheat-item"><b>What IAM refuses, and what it does not</b><span>A sub of only wildcards will not save. A wide pattern with other characters in it will.</span></div>
+      <div class="cheat-item"><b>Boundary = ceiling</b><span>Only actions allowed by both the policy and the boundary are allowed. The boundary grants nothing itself.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>Identity decides who may push an image. Session 5 is about where images live: ECR repositories, tags and digests, scans, lifecycle policies that decide which images are kept, and a pull that never leaves the private network.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 4 of 6 · learn-aws-foundation-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="03-endpoints-instead-of-the-internet.html">← Prev: Endpoints instead of the internet</a> &nbsp;·&nbsp; <a href="05-ecr-where-images-live.html">Next: ECR: where images live →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/awf-sample.js?v=1"></script>
+<script src="../assets/awf-live.js?v=2"></script>
+<script src="../assets/app.js?v=1"></script>
+</body>
+</html>

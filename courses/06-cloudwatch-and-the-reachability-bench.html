@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 6 of 6. CloudWatch log groups, retention, metrics and alarms that reach a person, then the reachability bench: nine requests walked hop by hop through six foundations, one trap and two breaks.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="CloudWatch and the reachability bench - learn aws foundation with phoebe">
+<meta property="og:description" content="Session 6 of 6. Logs, alarms and a person on the other end; then a bench that prints, for every request, whether it arrives and which hop decided.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/06-cloudwatch-and-the-reachability-bench.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CloudWatch and the reachability bench - learn aws foundation with phoebe">
+<meta name="twitter:description" content="Session 6 of 6. Nine requests, six foundations, one trap, two breaks: which hop decided?">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 6 · CloudWatch and the reachability bench - learn aws foundation with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=2">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-aws-foundation-with-phoebe</a> / Session 6 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn AWS Foundation for Data Platforms with Phoebe · Session 6 of 6</div>
+    <h1>CloudWatch and the <span class="accent">reachability bench</span></h1>
+    <p class="sub">Three pieces of the foundation are built: a private network with endpoints, roles with trust, a registry for images. The fourth piece is the one that tells you when any of the others says no. Tonight we set up logs with an end date and an alarm that reaches a person, then put the whole foundation on a bench: nine requests, each walked hop by hop, with the verdict, the hop that decided and what the path costs a month.</p>
+    <div class="chip-row">
+      <span class="chip level">🔴 Capstone</span>
+      <span class="chip audience">Data leaders and analysts who finished sessions 1 to 5</span>
+      <span class="chip audience">Browser only, no AWS account needed</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Logs, alarms, how the bench walks</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: climb the ladder, then break it</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">The question from session 1 had three parts: can the request get there, which hop decides, and who is told when it breaks. Sessions 2 to 5 answered the first two for one piece at a time. The last part belongs to Amazon CloudWatch, the AWS service that collects logs and metrics and raises alarms. The running case is still the Constructed Ironbark Freight example; its log lines, its metric and its traffic are invented, and the CloudWatch rules are read from the AWS documentation on 2026-11-29.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> Ironbark's foundation scorecard: six foundations side by side, each scored on five counts (intended requests that arrive, must-block requests held, workloads open to the internet, stored keys, modelled cost a month), plus the one design that looks safer and costs twice as much, and two single edits that quietly break a finished foundation.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers log groups, retention and metric filters</span>
+      <h2>Logs: what happened, and how long you keep it</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Every hop from the last five sessions can refuse a request, and a refusal that is written nowhere is a refusal nobody can explain. CloudWatch Logs is where the writing goes. Three words organise it. A log event is one line with a timestamp. A log stream is, in AWS's words, "a sequence of log events that share the same source". A log group collects streams "that share the same retention, monitoring, and access control settings".</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Left, a log stream of six constructed log lines from the ingest job; three of them contain the word ERROR and are highlighted. Middle, a metric filter with the pattern ERROR. Right, the resulting metric as four five-minute counts: 0, 1, 2, 0.">
+        <defs>
+          <filter id="s6aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="13" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s6aHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s6aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s6aH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s6aS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s6aM { font: 400 11px Inter, sans-serif; fill: #4D5E69; text-anchor: middle; }
+          .s6aV { font: 800 16px Inter, sans-serif; fill: #2B4A5E; text-anchor: middle; }
+          .s6aA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s6aC { font: 600 11px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s6aN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s6aA" x="30" y="28">LOG GROUP /ironbark/ingest · RETENTION 30 DAYS</text>
+        <text class="s6aA" x="600" y="28">A METRIC AN ALARM CAN WATCH</text>
+
+        <g filter="url(#s6aSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="44" width="310" height="178" rx="10" transform="rotate(-0.3 185 133)" fill="#FFFFFF"/>
+          <rect x="42" y="108" width="286" height="22" rx="5" fill="#FF9900"/>
+          <rect x="42" y="160" width="286" height="22" rx="5" fill="#FF9900"/>
+          <rect x="42" y="186" width="286" height="22" rx="5" fill="#FF9900"/>
+          <rect x="390" y="98" width="160" height="70" rx="10" transform="rotate(0.5 470 133)" fill="#EEF4F7"/>
+          <path d="M346 133 L384 133" marker-end="url(#s6aAr)"/>
+          <path d="M556 133 L594 133" marker-end="url(#s6aAr)"/>
+          <path d="M604 210 L850 210"/>
+          <rect x="682" y="160" width="36" height="50" fill="url(#s6aHc)"/>
+          <rect x="742" y="110" width="36" height="100" fill="url(#s6aHc)"/>
+        </g>
+
+        <text class="s6aC" x="50" y="72">02:00:01 start run 2026-11-28</text>
+        <text class="s6aC" x="50" y="98">02:00:07 read 14 files</text>
+        <text class="s6aC" x="50" y="124">02:00:09 ERROR AccessDenied raw/</text>
+        <text class="s6aC" x="50" y="150">02:05:01 start run (retry)</text>
+        <text class="s6aC" x="50" y="176">02:05:08 ERROR timeout to s3</text>
+        <text class="s6aC" x="50" y="202">02:05:09 ERROR run failed</text>
+
+        <text class="s6aH" x="406" y="126">Metric filter</text>
+        <text class="s6aS" x="406" y="146">counts lines with ERROR</text>
+
+        <text class="s6aV" x="640" y="202">0</text>
+        <text class="s6aV" x="700" y="152">1</text>
+        <text class="s6aV" x="760" y="102">2</text>
+        <text class="s6aV" x="820" y="202">0</text>
+        <text class="s6aM" x="640" y="228">01:55</text>
+        <text class="s6aM" x="700" y="228">02:00</text>
+        <text class="s6aM" x="760" y="228">02:05</text>
+        <text class="s6aM" x="820" y="228">02:10</text>
+        <text class="s6aS" x="604" y="252">errors per 5 minutes (constructed)</text>
+
+        <text class="s6aN" x="30" y="298">A metric filter counts matching log events. The count is a metric, and a metric is what an alarm watches.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - log lines become a number only when a metric filter counts them; without the filter the errors are just text in a group</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>Retention is a decision, and the default is "forever"<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The setting that matters most on a log group is how long it keeps what it collects. AWS states the default plainly: "By default, log data is stored in CloudWatch Logs indefinitely." The console calls that choice Never Expire.</p>
+        <p>You change it per log group, to one of a fixed list of day counts: 1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288 or 3653. There is no "45 days". Ironbark picks 30 for the data app and the ingest job, and a year for anything an auditor may ask about.</p>
+        <div class="prompt-box good"><span class="label">CLI walkthrough · set 30 days on one log group (read it, nothing to run)</span>aws logs put-retention-policy \
+  --log-group-name /ironbark/data-app \
+  --retention-in-days 30</div>
+        <p>Two details to know. Expiry is not instant: AWS says it "typically takes up to 72 hours after that before log events are deleted". And an organisation can now set an account-level retention policy that overrides the per-group setting, so the number on a group may not be the number that applies.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>From text to a number: the metric filter<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A log line cannot raise an alarm. A number can. The bridge is a metric filter, which AWS describes as the way CloudWatch Logs can "turn log data into numerical CloudWatch metrics that you can graph or set an alarm on". Filters are attached to a log group and apply to every stream in it.</p>
+        <p>In the figure, the pattern is the single word ERROR. Each matching line adds one to a metric Ironbark names <code>FailedIngestRuns</code>. A metric is identified by its name, a namespace (a container for metrics) and optional dimensions (name and value pairs such as the job name).</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The network keeps a log too: VPC Flow Logs<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Sessions 2 and 3 were full of traffic that was or was not allowed to flow. VPC Flow Logs record exactly that: AWS describes them as a way "to capture information about the IP traffic going to and from network interfaces in your VPC". Each record ends with an action. ACCEPT means the traffic was accepted. REJECT means it was not; the documentation gives the example that "the traffic was not allowed by the security groups or network ACLs".</p>
+        <p>Flow log data can be published to CloudWatch Logs, Amazon S3 or Amazon Data Firehose, and it is collected outside the path of the traffic, so turning it on does not slow anything down. A metric filter on REJECT turns "the network said no" into a number an alarm can watch.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>What forever costs, in AWS's own arithmetic.</strong> The rate table on the CloudWatch pricing page is drawn by script and could not be read directly, but the worked examples on the same page are plain text. For US East (N. Virginia) they use "$0.50 per GB of ingested logs" and price stored logs at $0.03 a GB. Ingestion is the larger line, and storage is the one that never stops growing when retention is left at the default. Check the live table before quoting either number.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers metrics, alarm states and reaching a person</span>
+      <h2>Alarms: three states, and the road to a person</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">An alarm watches one metric against one threshold and is always in one of three states. AWS defines them: OK, "the metric or expression is within the defined threshold"; ALARM, it "is outside of the defined threshold"; and INSUFFICIENT_DATA, when "the alarm has just started, the metric is not available, or not enough data is available". The design work is deciding how much evidence moves it from one state to another, and what happens when it moves.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 348" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Twelve five-minute datapoints of failed ingest runs: 0, 0, 3, 0, 0, 4, 5, no data, 6, 0, 0, 0, against a threshold of 2. Below, the alarm state for each period under a 2 out of 3 setting: OK for the first six periods, ALARM for the next three, OK for the last three. An arrow from the first ALARM period leads to an SNS topic and on to the on-call person, whose subscription is confirmed.">
+        <defs>
+          <filter id="s6bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="29" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s6bHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s6bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s6bH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s6bS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s6bM { font: 400 11px Inter, sans-serif; fill: #4D5E69; text-anchor: middle; }
+          .s6bV { font: 800 13px Inter, sans-serif; fill: #2B4A5E; text-anchor: middle; }
+          .s6bT { font: 800 10.5px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s6bA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s6bB { font: 800 11px Inter, sans-serif; fill: #8A4A00; }
+          .s6bN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s6bA" x="30" y="28">FAILED INGEST RUNS, TWELVE 5 MINUTE PERIODS (CONSTRUCTED)</text>
+        <text class="s6bB" x="786" y="150">threshold 2</text>
+
+        <g filter="url(#s6bSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M60 190 L780 190"/>
+          <path d="M60 146 L780 146" stroke="#8A4A00" stroke-dasharray="6 5"/>
+          <rect x="193" y="124" width="34" height="66" fill="url(#s6bHc)"/>
+          <rect x="373" y="102" width="34" height="88" fill="url(#s6bHc)"/>
+          <rect x="433" y="80" width="34" height="110" fill="url(#s6bHc)"/>
+          <rect x="553" y="58" width="34" height="132" fill="url(#s6bHc)"/>
+          <rect x="62" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="122" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="182" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="242" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="302" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="362" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="422" y="222" width="56" height="24" rx="5" fill="#FF9900"/>
+          <rect x="482" y="222" width="56" height="24" rx="5" fill="#FF9900"/>
+          <rect x="542" y="222" width="56" height="24" rx="5" fill="#FF9900"/>
+          <rect x="602" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="662" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <rect x="722" y="222" width="56" height="24" rx="5" fill="#EEF4F7"/>
+          <path d="M450 250 L450 266" marker-end="url(#s6bAr)"/>
+          <rect x="380" y="272" width="140" height="34" rx="8" transform="rotate(-0.5 450 289)" fill="#FFFFFF"/>
+          <path d="M524 289 L556 289" marker-end="url(#s6bAr)"/>
+          <rect x="562" y="272" width="288" height="34" rx="8" transform="rotate(0.3 706 289)" fill="#FFFFFF"/>
+        </g>
+
+        <text class="s6bV" x="90" y="184">0</text>
+        <text class="s6bV" x="150" y="184">0</text>
+        <text class="s6bV" x="210" y="116">3</text>
+        <text class="s6bV" x="270" y="184">0</text>
+        <text class="s6bV" x="330" y="184">0</text>
+        <text class="s6bV" x="390" y="94">4</text>
+        <text class="s6bV" x="450" y="72">5</text>
+        <text class="s6bM" x="510" y="184">no data</text>
+        <text class="s6bV" x="570" y="50">6</text>
+        <text class="s6bV" x="630" y="184">0</text>
+        <text class="s6bV" x="690" y="184">0</text>
+        <text class="s6bV" x="750" y="184">0</text>
+
+        <text class="s6bM" x="90" y="208">0</text>
+        <text class="s6bM" x="150" y="208">5</text>
+        <text class="s6bM" x="210" y="208">10</text>
+        <text class="s6bM" x="270" y="208">15</text>
+        <text class="s6bM" x="330" y="208">20</text>
+        <text class="s6bM" x="390" y="208">25</text>
+        <text class="s6bM" x="450" y="208">30</text>
+        <text class="s6bM" x="510" y="208">35</text>
+        <text class="s6bM" x="570" y="208">40</text>
+        <text class="s6bM" x="630" y="208">45</text>
+        <text class="s6bM" x="690" y="208">50</text>
+        <text class="s6bM" x="750" y="208">55</text>
+        <text class="s6bS" x="790" y="208">minute</text>
+
+        <text class="s6bT" x="90" y="238">OK</text>
+        <text class="s6bT" x="150" y="238">OK</text>
+        <text class="s6bT" x="210" y="238">OK</text>
+        <text class="s6bT" x="270" y="238">OK</text>
+        <text class="s6bT" x="330" y="238">OK</text>
+        <text class="s6bT" x="390" y="238">OK</text>
+        <text class="s6bT" x="450" y="238">ALARM</text>
+        <text class="s6bT" x="510" y="238">ALARM</text>
+        <text class="s6bT" x="570" y="238">ALARM</text>
+        <text class="s6bT" x="630" y="238">OK</text>
+        <text class="s6bT" x="690" y="238">OK</text>
+        <text class="s6bT" x="750" y="238">OK</text>
+        <text class="s6bS" x="790" y="238">state</text>
+
+        <text class="s6bS" x="62" y="293">one notification, at the change to ALARM</text>
+        <text class="s6bH" x="396" y="293">SNS topic on-call</text>
+        <text class="s6bH" x="578" y="286">On-call person</text>
+        <text class="s6bS" x="578" y="300">email subscription, confirmed</text>
+
+        <text class="s6bN" x="30" y="332">Setting: 2 breaching datapoints out of the last 3. The lone spike at minute 10 never raises the alarm.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - "2 out of 3" ignores one spike, catches the real incident at minute 30, and sends exactly one message because actions fire on a change of state</figcaption>
+    </figure>
+
+    <div class="awf-bench" data-mode="alarm"></div>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>M out of N: how much evidence moves the state<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Three settings decide when an alarm changes state. The period is "the length of time to use to evaluate the metric or expression to create each individual data point". Evaluation periods is how many of the most recent data points to look at. Datapoints to alarm is how many of those must breach. AWS's shorthand: "you're setting an 'M out of N' alarm", and the breaching points "don't have to be consecutive".</p>
+        <p>Press the four buttons on the exercise above and read the count of notifications. The numbers are computed from the same twelve datapoints each time.</p>
+        <table class="clean">
+          <tr><th>Setting</th><th>Notifications in the hour</th><th>What it means for the on-call person</th></tr>
+          <tr><td>1 of 1</td><td>3</td><td>Paged for the lone spike at minute 10, again at 25, and a third time after the gap. Noisy.</td></tr>
+          <tr><td>2 of 3</td><td>1</td><td>One message, at minute 30, for the real incident</td></tr>
+          <tr><td>2 of 3, missing = breaching</td><td>1</td><td>Same message; the alarm stays in ALARM one period longer</td></tr>
+          <tr><td>3 of 3, missing = not breaching</td><td>0</td><td>The incident is never reported: the missing datapoint counts as good, so there are never three bad ones in a row</td></tr>
+        </table>
+        <p>The exercise is a teaching model of the rule, labelled as such: real CloudWatch looks at a slightly longer range of datapoints when some are missing.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Missing data: four choices, one default<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A job that has crashed often stops emitting its metric altogether. What the alarm does with silence is a setting, with four values in the AWS documentation:</p>
+        <table class="clean">
+          <tr><th>Value</th><th>AWS's wording</th></tr>
+          <tr><td>notBreaching</td><td>"Missing data points are treated as 'good' and within the threshold"</td></tr>
+          <tr><td>breaching</td><td>"Missing data points are treated as 'bad' and breaching the threshold"</td></tr>
+          <tr><td>ignore</td><td>"The current alarm state is maintained"</td></tr>
+          <tr><td>missing</td><td>"If all data points in the alarm evaluation range are missing, the alarm transitions to INSUFFICIENT_DATA."</td></tr>
+        </table>
+        <p>"The default behavior is missing." For a heartbeat-style metric, where silence itself is the failure, breaching is usually the honest choice. For an error count, where no errors means no datapoints, notBreaching is. The same setting is right for one and wrong for the other.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>The last metre: from ALARM to a person<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>An alarm in the ALARM state has told nobody anything. It needs an action, and the usual one is "sending a notification to an Amazon SNS topic". SNS (Simple Notification Service) is a mailing list for machines: the alarm publishes to a topic, and whoever subscribed to the topic receives it.</p>
+        <p>Two facts decide whether a person actually hears.</p>
+        <ul>
+          <li><strong>Actions fire on change.</strong> "An alarm invokes actions only when the alarm changes state." A job that fails at 02:00 and stays failed sends one message, not one every five minutes. If that message is missed, nothing repeats it.</li>
+          <li><strong>An email subscription must be confirmed.</strong> AWS: "You must confirm the subscription before the email address can start to receive messages", and SNS deletes unconfirmed subscriptions after 48 hours. An alarm wired to an address nobody confirmed is an alarm wired to nothing.</li>
+        </ul>
+        <div class="prompt-box good"><span class="label">CLI walkthrough · the alarm in the figure (read it, nothing to run)</span>aws cloudwatch put-metric-alarm \
+  --alarm-name ironbark-ingest-failed \
+  --namespace Ironbark/Ingest --metric-name FailedIngestRuns \
+  --statistic Sum --period 300 \
+  --threshold 2 --comparison-operator GreaterThanThreshold \
+  --evaluation-periods 3 --datapoints-to-alarm 2 \
+  --treat-missing-data notBreaching \
+  --alarm-actions arn:aws:sns:us-east-1:111122223333:on-call</div>
+        <p>Several alarms can be combined: AWS describes composite alarms as "alarms that determine their state by monitoring the states of other alarms". Designing them is beyond tonight.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>Metrics age, by design.</strong> CloudWatch does not keep every datapoint at full detail. The documentation gives the schedule: one-minute datapoints "are available for 15 days", five-minute datapoints for 63 days, and one-hour datapoints "for 455 days (15 months)". So a question such as "how often did the ingest fail last spring" can be answered by the hour but not by the minute. If the fine detail matters, the log group's retention is what keeps it.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers how the bench walks a request</span>
+      <h2>How the bench walks a request</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The bench below holds a complete, constructed copy of Ironbark's foundation: subnets, route tables, security groups, endpoints with their policies, a NAT gateway, roles with trust and permission policies. For each request it walks the same chain you drew in session 1, in order, and stops at the first hop that says no. Some requests are more than one call. The clearest example is pulling a container image.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 322" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="On rung 5 the data app's image pull is three legs. Leg 1 goes through the ecr.api interface endpoint to the ECR API for a login token. Leg 2 goes through the ecr.dkr interface endpoint to the ECR registry for the image manifest, 2 GB. Leg 3 goes through the S3 gateway endpoint, filled orange, to the S3 layer bucket for 18 GB of image layers.">
+        <defs>
+          <filter id="s6cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="31" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s6cHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s6cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s6cH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s6cS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s6cA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s6cN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s6cA" x="30" y="28">RUNG 5 · ONE IMAGE PULL, THREE LEGS, NO NAT GATEWAY</text>
+
+        <g filter="url(#s6cSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="122" width="170" height="64" rx="10" transform="rotate(-0.6 115 154)" fill="#FFFFFF"/>
+          <rect x="300" y="46" width="240" height="58" rx="10" transform="rotate(0.4 420 75)" fill="#EEF4F7"/>
+          <rect x="300" y="126" width="240" height="58" rx="10" transform="rotate(-0.4 420 155)" fill="#EEF4F7"/>
+          <rect x="300" y="206" width="240" height="58" rx="10" transform="rotate(0.3 420 235)" fill="#FF9900"/>
+          <rect x="630" y="46" width="220" height="58" rx="10" transform="rotate(-0.4 740 75)" fill="#FFFFFF"/>
+          <rect x="630" y="126" width="220" height="58" rx="10" transform="rotate(0.4 740 155)" fill="#FFFFFF"/>
+          <rect x="630" y="206" width="220" height="58" rx="10" transform="rotate(-0.3 740 235)" fill="url(#s6cHc)"/>
+          <path d="M204 140 L294 80" marker-end="url(#s6cAr)"/>
+          <path d="M204 155 L294 155" marker-end="url(#s6cAr)"/>
+          <path d="M204 170 L294 230" marker-end="url(#s6cAr)"/>
+          <path d="M546 75 L624 75" marker-end="url(#s6cAr)"/>
+          <path d="M546 155 L624 155" marker-end="url(#s6cAr)"/>
+          <path d="M546 235 L624 235" marker-end="url(#s6cAr)"/>
+        </g>
+
+        <text class="s6cH" x="46" y="150">Data app task</text>
+        <text class="s6cS" x="46" y="168">private-b, no public IP</text>
+
+        <text class="s6cH" x="316" y="70">Leg 1 · interface endpoint</text>
+        <text class="s6cS" x="316" y="88">ecr.api, a private address</text>
+        <text class="s6cH" x="316" y="150">Leg 2 · interface endpoint</text>
+        <text class="s6cS" x="316" y="168">ecr.dkr, a private address</text>
+        <text class="s6cH" x="316" y="230">Leg 3 · gateway endpoint</text>
+        <text class="s6cS" x="316" y="248" style="fill:#16242E">S3, by a route table entry</text>
+
+        <text class="s6cH" x="646" y="70">ECR API</text>
+        <text class="s6cS" x="646" y="88">a login token</text>
+        <text class="s6cH" x="646" y="150">ECR registry</text>
+        <text class="s6cS" x="646" y="168">the image manifest, 2 GB</text>
+        <rect x="640" y="216" width="200" height="38" rx="6" fill="#FFFFFF"/>
+        <text class="s6cH" x="648" y="232">S3 layer bucket</text>
+        <text class="s6cS" x="648" y="248">the image layers, 18 GB</text>
+
+        <text class="s6cN" x="30" y="300">ECR keeps image layers in S3, so a private pull needs two interface endpoints and the S3 gateway endpoint.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - one request, three calls, three carriers: if any one leg is refused, the whole pull is blocked and the bench names that hop</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>What is computed and what is constructed<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Part of the bench</th><th>Status</th></tr>
+          <tr><td>Every verdict and every deciding hop</td><td><strong>Computed</strong> in your browser: security group egress, longest prefix match on the route table, gateway or NAT or endpoint, endpoint policy, trust policy, permissions boundary, permission policy with explicit Deny winning</td></tr>
+          <tr><td>Ironbark's network, roles, policies and requests</td><td><strong>Constructed</strong> for teaching. Account 111122223333 is an AWS documentation id; service addresses are documentation ranges</td></tr>
+          <tr><td>The cost line</td><td><strong>Modelled from list price:</strong> US East (N. Virginia), read 2026-11-29, 730 hours a month, at Ironbark's stated 460 GB a month. Two price lines only: NAT gateway and interface endpoints</td></tr>
+          <tr><td>The 460 GB</td><td><strong>Constructed:</strong> 444 GB of S3 traffic (300 raw read, 120 curated write, 6 open weather, 18 image layers), plus 4 to pypi.org, 2 to the registry and 10 of logs</td></tr>
+        </table>
+        <p>A second implementation in Python reads the same configuration and must produce the same verdicts and the same costs before any number is printed on a page.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Five counts, because one would lie<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>If the bench reported only "requests that arrive", the best foundation would be the one with everything open. So it counts five things, and they pull against each other.</p>
+        <table class="clean">
+          <tr><th>Count</th><th>Better is</th><th>What games it</th></tr>
+          <tr><td>Intended requests that arrive (of 7)</td><td>higher</td><td>Opening everything</td></tr>
+          <tr><td>Must-block requests held (of 2)</td><td>higher</td><td>Closing everything</td></tr>
+          <tr><td>Workloads open to the internet</td><td>lower</td><td>Nothing; it only falls by moving to private subnets</td></tr>
+          <tr><td>Stored access keys</td><td>lower</td><td>Nothing; it only falls by using roles and OIDC</td></tr>
+          <tr><td>Modelled cost a month</td><td>lower, all else equal</td><td>Skipping endpoints and NAT, which also skips reachability</td></tr>
+        </table>
+        <p>The two must-block requests are the honest half of the test: the CI pipeline trying to create an IAM user, and a pipeline from an outside project asking for Ironbark's deploy role. A foundation that lets all nine requests through scores 7 of 7 and fails.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>What the bench leaves out<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The model is deliberately small. It has no network ACLs, no IPv6, no DNS failures and no cross-region paths. Its cost line leaves out data transfer out to the internet, public IPv4 address charges and the price of the services themselves. Regional NAT gateways, a newer option, are not modelled.</p>
+        <p>It also evaluates one account. The policy evaluator in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b8-the-iam-and-cost-bench.html">the IAM and cost bench</a> goes deeper on a single permission policy against S3 actions; this bench treats that policy as the last hop of a longer chain and spends its effort on the hops before it.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The sentence that explains leg 3.</strong> The ECR guide on VPC endpoints says it directly: "The gateway endpoint is required because Amazon ECR uses Amazon S3 to store your image layers." Teams that add the two ECR endpoints and forget S3 see a pull that authenticates, fetches a manifest and then hangs. The registry answered; the layers had no path.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Climb the ladder, then break it</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">Six foundations, in the order Ironbark built them (Constructed Ironbark Freight example), then one tempting design and two single edits. Work through the steps with the bench open beside them. Every number in the steps is one the bench prints; your own platform's traffic would move the cost column, so read the costs as a pattern and not a quote.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 326" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Modelled monthly cost and intended requests that arrive, for seven foundations. Rung 1, public subnets with stored keys: 0 dollars, 7 of 7. Rung 2, private with no route: 0 dollars, 1 of 7. Rung 3, plus NAT gateway: 53.55 dollars, 7 of 7. Rung 4, plus S3 gateway endpoint: 33.57 dollars, 7 of 7. Rung 5, plus ECR endpoints: 62.70 dollars, 7 of 7. Rung 6, plus OIDC deploy role: 62.70 dollars, 7 of 7. The trap, interface endpoints for everything: 121.36 dollars, 6 of 7.">
+        <defs>
+          <filter id="s6dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="43" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s6dHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+        </defs>
+        <style>
+          .s6dL { font: 600 12px Inter, sans-serif; fill: #16242E; text-anchor: end; }
+          .s6dV { font: 800 13px Inter, sans-serif; fill: #2B4A5E; }
+          .s6dR { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s6dA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s6dN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s6dA" x="262" y="28">MODELLED COST A MONTH</text>
+        <text class="s6dA" x="790" y="28">ARRIVE</text>
+
+        <g filter="url(#s6dSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M260 40 L260 280"/>
+          <rect x="260" y="114" width="212" height="24" rx="4" fill="url(#s6dHc)"/>
+          <rect x="260" y="148" width="133" height="24" rx="4" fill="url(#s6dHc)"/>
+          <rect x="260" y="182" width="248" height="24" rx="4" fill="url(#s6dHc)"/>
+          <rect x="260" y="216" width="248" height="24" rx="4" fill="url(#s6dHc)"/>
+          <rect x="260" y="250" width="480" height="24" rx="4" fill="#FF9900"/>
+        </g>
+
+        <text class="s6dL" x="248" y="63">1 · Public, stored keys</text>
+        <text class="s6dL" x="248" y="97">2 · Private, no route</text>
+        <text class="s6dL" x="248" y="131">3 · + NAT gateway</text>
+        <text class="s6dL" x="248" y="165">4 · + S3 gateway endpoint</text>
+        <text class="s6dL" x="248" y="199">5 · + ECR endpoints</text>
+        <text class="s6dL" x="248" y="233">6 · + OIDC deploy role</text>
+        <text class="s6dL" x="248" y="267">Trap · endpoints for all</text>
+
+        <text class="s6dV" x="272" y="63">$0.00</text>
+        <text class="s6dV" x="272" y="97">$0.00</text>
+        <text class="s6dV" x="484" y="131">$53.55</text>
+        <text class="s6dV" x="405" y="165">$33.57</text>
+        <text class="s6dV" x="520" y="199">$62.70</text>
+        <text class="s6dV" x="520" y="233">$62.70</text>
+        <text class="s6dV" x="676" y="267" style="fill:#16242E">$121.36</text>
+
+        <text class="s6dR" x="790" y="63">7 of 7</text>
+        <text class="s6dR" x="790" y="97">1 of 7</text>
+        <text class="s6dR" x="790" y="131">7 of 7</text>
+        <text class="s6dR" x="790" y="165">7 of 7</text>
+        <text class="s6dR" x="790" y="199">7 of 7</text>
+        <text class="s6dR" x="790" y="233">7 of 7</text>
+        <text class="s6dR" x="790" y="267">6 of 7</text>
+
+        <text class="s6dN" x="30" y="304">Modelled from list price, US East (N. Virginia), read 2026-11-29, at 460 GB a month. Cheapest is not safest.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the bill does not fall as the foundation gets safer: rung 4 is the cheapest private design, and the all-endpoint trap costs the most while reaching less</figcaption>
+    </figure>
+
+    <div class="awf-bench" data-mode="full" data-rung="public"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Rung 1: read what "it works" hides.</strong> Press <em>1 · Public subnets, stored keys</em>. The headline reads 7 of 7 intended requests arrive at a modelled $0.00 a month. Now read the pills: 1 of 2 must-block requests held, 2 workloads open to the internet, 3 stored access keys. Click row 8: the CI pipeline's attempt to create an IAM user gets in, because the stored deploy key carries a leftover <code>iam:*</code> line.</p>
+      </div>
+      <div class="step">
+        <p><strong>Rung 2: find the hop that decided.</strong> Press <em>2 · Private subnets, no route out</em>. 1 of 7 arrive. Every blocked row names the same deciding hop: route table. Click row 1 and read the path: the security group allowed the call, then the private route table had no entry that matched. Nothing was wrong with the role. The one request that still arrives is the CI push, which comes from outside the VPC.</p>
+      </div>
+      <div class="step">
+        <p><strong>Rung 3: buy the route back.</strong> Press <em>3 · + NAT gateway</em>. 7 of 7 again, and the first bill: $53.55 a month. Read the cost line: one NAT gateway for 730 hours is $32.85, and 460 GB through it is $20.70. All six in-VPC requests leave through NAT.</p>
+      </div>
+      <div class="step">
+        <p><strong>Rung 4: let longest prefix match save money.</strong> Press <em>4 · + S3 gateway endpoint</em>. Same verdicts, $33.57. Click row 1: the route table's most specific match is now the S3 prefix list, pointing at the gateway endpoint, and the default route to NAT is passed over. 444 GB of S3 traffic left the meter; 16 GB still crosses NAT.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · the private route table at rung 4 (constructed)</span>DESTINATION                 TARGET
+10.0.0.0/16                 local
+0.0.0.0/0                   nat-a
+pl-s3 (198.51.100.0/26)     vpce-s3      &lt;- more specific than 0.0.0.0/0, so S3 calls take this one</div>
+      </div>
+      <div class="step">
+        <p><strong>Rung 5: pay more, on purpose.</strong> Press <em>5 · + ECR interface endpoints</em>. The bill rises to $62.70: four endpoint network interfaces (two endpoints in two zones) for 730 hours is $29.20. Row 5 is now carried by interface endpoint + gateway endpoint, and only 2 requests still leave through NAT. Whether that is worth the higher bill is a judgment, and teams disagree: the image pull no longer depends on the internet path, and at this traffic it costs more than it saves.</p>
+      </div>
+      <div class="step">
+        <p><strong>Rung 6: delete the last key.</strong> Press <em>6 · + OIDC deploy role, tight sub</em>. Stored access keys: 0. Must-block requests held: 2 of 2. Click row 8: the deciding hop is the permissions boundary, which stops the leftover <code>iam:*</code> line without anyone having found it. The cost is unchanged at $62.70; identity changes are free on this bill.</p>
+      </div>
+      <div class="step">
+        <p><strong>The trap: endpoints for everything.</strong> Press the dashed <em>Trap · interface endpoints for everything</em>. No NAT gateway, sixteen endpoint network interfaces. Exposure is unchanged at 0 workloads, the bill is $121.36, and 6 of 7 arrive: the pypi.org install has no route. Read the crossover line: this design only beats one NAT gateway above 2,399 GB a month, or 1,460 GB against one NAT gateway per zone. Ironbark moves 460.</p>
+      </div>
+      <div class="step">
+        <p><strong>Two breaks.</strong> Press <em>Break · widen the OIDC sub condition</em>. One edited line in a trust policy and the bench prints who got in: <code>project_path:outsider-labs/scratch:ref_type:branch:ref:main</code> assumed <code>ironbark-deploy</code>. Then press <em>Break · endpoint policy: lake buckets only</em>: 5 of 7 arrive, and rows 3 and 5 both stop at the endpoint policy. The second one is the image pull, refused because the policy no longer names the bucket where ECR keeps layers.</p>
+      </div>
+      <div class="step">
+        <p><strong>Read the scorecard.</strong> Press <em>Scorecard</em> and copy the table. No single column picks the winner. Write one sentence for each of rungs 4, 5 and 6 saying what the extra dollars bought, or did not.</p>
+        <div class="prompt-box good"><span class="label">★ Step 9 · Ironbark's foundation scorecard, as the bench prints it (constructed)</span>FOUNDATION                          ARRIVE   HELD     OPEN   KEYS   VIA NAT/IGW   COST A MONTH
+1 Public subnets, stored keys       7 of 7   1 of 2    2      3        6            $0.00
+2 Private subnets, no route out     1 of 7   1 of 2    0      1        0            $0.00
+3 + NAT gateway                     7 of 7   1 of 2    0      1        6           $53.55
+4 + S3 gateway endpoint             7 of 7   1 of 2    0      1        3           $33.57
+5 + ECR interface endpoints         7 of 7   1 of 2    0      1        2           $62.70
+6 + OIDC deploy role, tight sub     7 of 7   2 of 2    0      0        2           $62.70
+Trap  endpoints for everything      6 of 7   2 of 2    0      0        0          $121.36
+Break widen the OIDC sub            7 of 7   1 of 2    0      0        2           $62.70
+Break endpoint policy, lake only    5 of 7   2 of 2    0      0        2           $62.68</div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Ask for the deciding hop, not the fix.</strong> When a job cannot reach something, the most useful sentence you can ask an engineer for is "which hop said no". It takes the same minute to answer as "I widened the role", and it is the difference between a repair and a second outage.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>After the last session</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Score a platform you depend on, on the five counts.</strong> Intended requests that arrive, must-block requests held, workloads open to the internet, stored keys, monthly cost of the network path. Guess where you must, and mark each guess.</li>
+      <li><strong>Write two must-block requests for it.</strong> One identity request that should fail (who must never be able to assume the deploy role?) and one permission that should fail (what must the pipeline never do?).</li>
+      <li><strong>Find one log group with no end date.</strong> Ask what retention it should have and who decides. Pick a value from the allowed list.</li>
+      <li><strong>Trace one alarm to a person.</strong> For the most important nightly job: which metric, which threshold, how many datapoints out of how many, what happens on missing data, which topic, and whose confirmed subscription.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 6 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">1 · On rung 2 of the bench, six requests are blocked. Which hop decided all six?</p>
+      <button class="qopt" type="button">A · The permission policy on the job's role</button>
+      <button class="qopt" type="button">B · The security group's outbound rules</button>
+      <button class="qopt" type="button">C · The route table: the private subnets had only the local route</button>
+      <button class="qopt" type="button">D · The trust policy</button>
+      <p class="qwhy">The security group allowed the call; the route table had no entry matching the destination. No identity hop was ever reached.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">2 · Rung 5 costs $62.70 a month against $33.57 on rung 4, with the same verdicts. What did the extra money buy?</p>
+      <button class="qopt" type="button">A · An image pull carried by interface endpoints and the S3 gateway endpoint, so it no longer depends on the NAT path</button>
+      <button class="qopt" type="button">B · One more request that arrives</button>
+      <button class="qopt" type="button">C · Fewer stored access keys</button>
+      <button class="qopt" type="button">D · Nothing at all; it is a pricing error</button>
+      <p class="qwhy">The verdicts and the key count do not change. The pull moves off NAT, and requests leaving through NAT fall from 3 to 2. Whether that is worth it at 460 GB is a judgment call.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">3 · With "3 of 3, missing = not breaching", the alarm exercise sends 0 notifications during a real incident. Why?</p>
+      <button class="qopt" type="button">A · The SNS subscription was never confirmed</button>
+      <button class="qopt" type="button">B · Alarms cannot watch a metric built from logs</button>
+      <button class="qopt" type="button">C · The threshold was set too low</button>
+      <button class="qopt" type="button">D · The missing datapoint in the middle counts as good, so there are never three breaching datapoints in a row</button>
+      <p class="qwhy">The incident runs 4, 5, no data, 6. Treating the gap as not breaching breaks every window of three, and the alarm never leaves OK.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">CloudWatch Logs user guide and API reference</span><span class="note">Log events, streams and groups; default indefinite retention and the allowed day values; deletion within about 72 hours; account-level retention policies; metric filters; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">CloudWatch user guide: metrics and alarms</span><span class="note">Metric identity and retention schedule; the three alarm states; period, evaluation periods, datapoints to alarm; the four missing-data treatments and the default; actions on state change; composite alarms; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon SNS developer guide</span><span class="note">Email subscriptions must be confirmed; unconfirmed ones are deleted after 48 hours; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">VPC Flow Logs and the ECR endpoint guide</span><span class="note">ACCEPT and REJECT records and their destinations; the S3 gateway endpoint requirement for image layers; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">AWS list prices</span><span class="note">NAT gateway and interface endpoint prices for US East (N. Virginia) read 2026-11-29 from AWS's price feed and bulk price list, because the pricing pages draw those cells by script; CloudWatch Logs figures are from the pricing page's worked examples only</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">NAT gateway or endpoints at small scale</span><span class="note">Contested; the bench shows both bills and the crossover and does not pick a winner</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight and the bench</span><span class="note">Constructed example; verdicts computed live; the alarm exercise is a labelled teaching model of M out of N evaluation</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 6 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>Retention</b><span>Log data is kept indefinitely unless you set a value from the allowed list. Pick one per log group.</span></div>
+      <div class="cheat-item"><b>Text to number</b><span>A metric filter counts matching log lines; an alarm can only watch the number.</span></div>
+      <div class="cheat-item"><b>Three states</b><span>OK, ALARM, INSUFFICIENT_DATA. M breaching datapoints out of the last N move it; decide what silence means.</span></div>
+      <div class="cheat-item"><b>The last metre</b><span>Actions fire once, on the change of state. An unconfirmed email subscription receives nothing.</span></div>
+      <div class="cheat-item"><b>The chain</b><span>Security group, route table, gateway or NAT or endpoint, endpoint policy, trust policy, boundary, permission policy.</span></div>
+      <div class="cheat-item"><b>Five counts</b><span>Arrive, held, open to the internet, stored keys, cost. A foundation that lets everything through scores 7 of 7 and fails.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Where next</span>
+    <p>You can now read a foundation: where a workload sits, how it reaches a service, what it runs as, where its image lives and who hears when it fails. For the statements inside a permission policy, take <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">IAM policies as code</a>. To put a foundation into code and a pipeline, see <a href="https://phoebefu6.github.io/learn-terraform-with-phoebe/">Learn Terraform</a> and <a href="https://phoebefu6.github.io/learn-gitlab-with-phoebe/">Learn GitLab</a>. The lake, the deploy path and the data app that stand on this layer are taught elsewhere in the series.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 6 of 6 · learn-aws-foundation-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="05-ecr-where-images-live.html">← Prev: ECR: where images live</a> &nbsp;·&nbsp; <a href="../index.html">Course home</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/awf-sample.js?v=1"></script>
+<script src="../assets/awf-live.js?v=2"></script>
+<script src="../assets/app.js?v=1"></script>
+</body>
+</html>

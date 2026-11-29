@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 3 of 6. How a private subnet reaches S3: a NAT gateway and its two meters, gateway endpoints, interface endpoints, endpoint policies, and one call traced three ways.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="Endpoints instead of the internet - learn aws foundation with phoebe">
+<meta property="og:description" content="Session 3 of 6. A NAT gateway charges by the hour and by the gigabyte. A gateway endpoint is a free route to S3. Trace one call through both and read which hop carried it.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/03-endpoints-instead-of-the-internet.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Endpoints instead of the internet - learn aws foundation with phoebe">
+<meta name="twitter:description" content="Session 3 of 6. NAT gateways, gateway endpoints, interface endpoints and endpoint policies, for data teams.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 3 · Endpoints instead of the internet - learn aws foundation with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=2">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-aws-foundation-with-phoebe</a> / Session 3 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn AWS Foundation for Data Platforms with Phoebe · Session 3 of 6</div>
+    <h1>Endpoints instead of <span class="accent">the internet</span></h1>
+    <p class="sub">A job in a private subnet has no way out, and that includes no way to S3. There are two ways to give it one. A NAT gateway opens a metered door to everything. An endpoint opens a private door to one AWS service. Tonight we price the first, draw the second as a line in a route table, add the policy that can sit on it, and trace a single read from the lake through all three situations.</p>
+    <div class="chip-row">
+      <span class="chip level">🟡 Core</span>
+      <span class="chip audience">Data leaders and analysts whose jobs read a lot from S3</span>
+      <span class="chip audience">Browser only, no AWS account needed</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · NAT, two kinds of endpoint, endpoint policies</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: trace one call to S3</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Session 2 left the Constructed Ironbark Freight example with a tidy network and a stuck job. The ingest job sits in a private subnet, which is where a data workload belongs, and the private route table holds only the local route. Every call the job makes to anything outside the VPC (its own private network inside AWS) stops at the route table. S3 is outside the VPC. So tonight's question is the practical half of the big one: can this request get there, and what does the path it takes cost? The company and its traffic are invented. The AWS rules are real, read from the AWS documentation on 2026-11-29.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> One call, the ingest job reading yesterday's parcel scans, traced on three foundations: blocked with no route, arriving through a NAT gateway with a meter running, and arriving through a gateway endpoint with no meter at all. You will also be able to read a three-row route table and say which row a call takes, and to explain why a tightened endpoint policy can stop a container from starting.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers the NAT gateway and what it costs</span>
+      <h2>A door out, with two meters on it</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">The usual first fix for a stuck private subnet is a NAT gateway: a managed device that lets workloads with private addresses call out, while nothing outside can call in. It works for every destination at once, which is why teams reach for it. It also bills in two ways at the same time, and a data platform feeds the second meter harder than almost any other kind of workload. Here is the Constructed Ironbark Freight example with one NAT gateway and a month of traffic.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 354" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The ingest job in subnet private-a sends 460 GB a month to a NAT gateway in subnet public-a, which passes it to the internet gateway and on to S3, ECR and pypi.org. A meter on the NAT gateway shows two lines: 730 hours at 0.045 dollars an hour is 32.85 dollars, and 460 GB at 0.045 dollars a GB is 20.70 dollars. Total 53.55 dollars a month, modelled from list price.">
+        <defs>
+          <filter id="s3aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="51" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s3aHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s3aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s3aH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s3aL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s3aS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s3aA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s3aV { font: 800 15px Inter, sans-serif; fill: #2B4A5E; }
+          .s3aN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s3aA" x="30" y="32">PRIVATE-A · 10.0.10.0/24</text>
+        <text class="s3aA" x="330" y="32">PUBLIC-A · 10.0.0.0/24</text>
+        <text class="s3aA" x="680" y="32">EDGE OF THE VPC</text>
+
+        <g filter="url(#s3aSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="46" width="240" height="120" rx="12" transform="rotate(-0.3 150 106)" fill="#EEF4F7"/>
+          <rect x="330" y="46" width="260" height="120" rx="12" transform="rotate(0.3 460 106)" fill="#EEF4F7"/>
+          <rect x="50" y="76" width="200" height="60" rx="10" transform="rotate(0.4 150 106)" fill="#FFFFFF"/>
+          <rect x="360" y="76" width="200" height="60" rx="10" transform="rotate(-0.4 460 106)" fill="#FF9900"/>
+          <rect x="680" y="76" width="170" height="60" rx="10" transform="rotate(0.4 765 106)" fill="#FFFFFF"/>
+          <path d="M256 106 L354 106" marker-end="url(#s3aAr)"/>
+          <path d="M566 106 L674 106" marker-end="url(#s3aAr)"/>
+          <path d="M460 140 L460 192"/>
+          <rect x="330" y="196" width="520" height="112" rx="12" transform="rotate(-0.1 590 252)" fill="#FFFFFF"/>
+          <path d="M346 276 L834 276"/>
+        </g>
+
+        <text class="s3aH" x="64" y="101">Ingest job</text>
+        <text class="s3aS" x="64" y="119">460 GB a month leaves here</text>
+        <text class="s3aH" x="374" y="101">NAT gateway</text>
+        <text class="s3aS" x="374" y="119" style="fill:#16242E">one, with an Elastic IP</text>
+        <text class="s3aH" x="694" y="101">Internet gateway</text>
+        <text class="s3aS" x="694" y="119">to S3, ECR, pypi.org</text>
+
+        <text class="s3aS" x="30" y="206">Outbound only: the job can call out,</text>
+        <text class="s3aS" x="30" y="222">nothing outside can call in.</text>
+
+        <text class="s3aA" x="346" y="220">THE METER ON THE NAT GATEWAY</text>
+        <text class="s3aL" x="346" y="244">Hours</text>
+        <text class="s3aS" x="440" y="244">730 hours at $0.045 an hour</text>
+        <text class="s3aV" x="770" y="245">$32.85</text>
+        <text class="s3aL" x="346" y="266">Gigabytes</text>
+        <text class="s3aS" x="440" y="266">460 GB at $0.045 a GB</text>
+        <text class="s3aV" x="770" y="267">$20.70</text>
+        <text class="s3aL" x="346" y="296">A month, modelled from list price</text>
+        <text class="s3aV" x="770" y="297">$53.55</text>
+
+        <text class="s3aN" x="30" y="334">Modelled from list price, US East (N. Virginia), read 2026-11-29. The traffic is constructed for Ironbark.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - one NAT gateway, two meters: the hours run whether or not a byte moves, and the gigabytes count every byte, S3 included</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>What a NAT gateway is for<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>NAT stands for network address translation: the gateway swaps a workload's private address for its own public one on the way out, and swaps it back on the way in. The AWS documentation describes the effect in one sentence: "instances in a private subnet can connect to services outside your VPC but external services can't initiate a connection with those instances."</p>
+        <table class="clean">
+          <tr><th>Fact</th><th>What AWS's documentation says</th></tr>
+          <tr><td>Where it lives</td><td>"You create a public NAT gateway in a public subnet and must associate an Elastic IP address with the NAT gateway at creation." An Elastic IP is a fixed public address.</td></tr>
+          <tr><td>Where it sends traffic</td><td>"You route traffic from the NAT gateway to the internet gateway for the VPC."</td></tr>
+          <tr><td>How far it reaches</td><td>"Each NAT gateway is created in a specific Availability Zone and implemented with redundancy in that zone." An Availability Zone is one separate group of data centres inside a region.</td></tr>
+        </table>
+        <p>To use it, the private route table gets one new row: traffic for <code>0.0.0.0/0</code> (every address not matched by something more specific) goes to the NAT gateway. From that moment the ingest job can reach S3, the package index and anything else on the internet.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Two meters: hours and gigabytes<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>AWS's pricing guide for NAT gateways states the shape: "you are charged for each hour that your NAT gateway is available and each gigabyte of data that it processes." The pricing page adds that "Data processing charges apply for each gigabyte processed through the NAT gateway", whatever the source or destination.</p>
+        <p>The list price, US East (N. Virginia), read 2026-11-29, is $0.045 an hour and $0.045 a GB. The pricing page draws these cells by script, so the numbers here come from AWS's own price feed, and prices move: read them again before you quote them.</p>
+        <p>For Ironbark, modelled from that list price over a 730 hour month: one NAT gateway for 730 hours is $32.85, and 460 GB through it is $20.70, which the bench in session 6 prints as $53.55 a month. That is a model of two price lines, not a bill.</p>
+        <p>The part data teams miss: the gigabyte meter counts traffic to S3 too. AWS's gateway endpoint guide notes that "While traffic to Amazon S3 or DynamoDB traverses the internet gateway, it does not leave the AWS network." The bytes never touch the public internet, and the NAT gateway charges for processing them all the same.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>One NAT gateway or one per zone<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Ironbark's private subnets sit in two Availability Zones, and the figure shows one NAT gateway, in one of them. AWS's guidance is direct: "To improve resiliency, create a NAT gateway in each Availability Zone". The reason given on the same page: "if the NAT gateway's Availability Zone is down, resources in the other Availability Zones lose internet access."</p>
+        <p>Following that advice doubles the hourly line, because the hours meter runs once for each gateway. Small teams often run one and accept the risk: a nightly batch job can usually wait out a zone problem, and the second gateway is a fixed cost every month for an event that may not come.</p>
+        <p>Both positions are reasonable and teams genuinely disagree. What matters is that someone chose. Ask which one your platform runs, and whether the person who decided knew what the other option cost.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>AWS prices this exact case on its own page.</strong> The Amazon VPC pricing page works an example in US East (Ohio), at the same $0.045 rate, where 1 GB goes from an EC2 instance to S3 through a NAT gateway: "The Data Processing charge will result in a charge of $0.045." It then offers the way around it: "you could set up a gateway Type VPC endpoint and route the traffic to/from S3 through the VPC endpoint instead of going through the NAT Gateway." And the line that matters to a lake: "There are no data processing or hourly charges for using Gateway Type VPC endpoints."</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers gateway endpoints and interface endpoints</span>
+      <h2>Two kinds of private door</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A VPC endpoint is a private path from your network to one AWS service, so calls to that service no longer need the internet path. There are two kinds, and they work in completely different ways. One is a row in a route table and costs nothing. The other is a network interface with its own address and its own bill. In the Constructed Ironbark Freight example, adding the first kind for S3 changes one table and moves most of the month's traffic off the meter.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 324" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The private route table at rung 4 has three rows: 10.0.0.0/16 to local, 0.0.0.0/0 to nat-a, and prefix list pl-s3 (198.51.100.0/26) to vpce-s3. A call to pypi.org matches only the default row and goes to the NAT gateway, which is metered. A call to S3 matches both the default row and the prefix-list row; the prefix-list row is more specific, so the call goes to the S3 gateway endpoint, which has no meter.">
+        <defs>
+          <filter id="s3bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="53" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s3bHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s3bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s3bH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s3bS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s3bA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s3bM { font: 600 12px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s3bN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s3bA" x="20" y="36">TWO CALLS FROM THE INGEST JOB</text>
+        <text class="s3bA" x="230" y="36">PRIVATE ROUTE TABLE AT RUNG 4</text>
+        <text class="s3bA" x="680" y="36">WHERE THE ROW POINTS</text>
+
+        <g filter="url(#s3bSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="124" width="170" height="52" rx="10" transform="rotate(-0.4 105 150)" fill="#FFFFFF"/>
+          <rect x="20" y="190" width="170" height="52" rx="10" transform="rotate(0.4 105 216)" fill="#FFFFFF"/>
+          <rect x="230" y="48" width="330" height="184" rx="12" transform="rotate(0.1 395 140)" fill="#EEF4F7"/>
+          <rect x="246" y="84" width="298" height="38" rx="8" fill="#FFFFFF"/>
+          <rect x="246" y="130" width="298" height="38" rx="8" fill="#FFFFFF"/>
+          <rect x="246" y="176" width="298" height="38" rx="8" fill="#FF9900"/>
+          <rect x="680" y="118" width="180" height="52" rx="10" transform="rotate(0.4 770 144)" fill="#FFFFFF"/>
+          <rect x="680" y="188" width="180" height="52" rx="10" transform="rotate(-0.4 770 214)" fill="#FFFFFF"/>
+          <path d="M194 150 L240 150" marker-end="url(#s3bAr)"/>
+          <path d="M194 214 L240 198" marker-end="url(#s3bAr)"/>
+          <path d="M548 149 L674 145" marker-end="url(#s3bAr)"/>
+          <path d="M548 197 L674 212" marker-end="url(#s3bAr)"/>
+        </g>
+
+        <text class="s3bH" x="34" y="146">Call to pypi.org</text>
+        <text class="s3bS" x="34" y="163">matches only 0.0.0.0/0</text>
+        <text class="s3bH" x="34" y="212">Call to S3</text>
+        <text class="s3bS" x="34" y="229">matches /0 and the /26</text>
+
+        <text class="s3bA" x="258" y="72">DESTINATION</text>
+        <text class="s3bA" x="462" y="72">TARGET</text>
+        <text class="s3bM" x="258" y="108">10.0.0.0/16</text>
+        <text class="s3bM" x="462" y="108">local</text>
+        <text class="s3bM" x="258" y="154">0.0.0.0/0</text>
+        <text class="s3bM" x="462" y="154">nat-a</text>
+        <text class="s3bM" x="258" y="200">pl-s3 (198.51.100.0/26)</text>
+        <text class="s3bM" x="462" y="200">vpce-s3</text>
+
+        <text class="s3bH" x="694" y="140">NAT gateway</text>
+        <text class="s3bS" x="694" y="157">metered, hours and GB</text>
+        <text class="s3bH" x="694" y="210">S3 gateway endpoint</text>
+        <text class="s3bS" x="694" y="227">no meter</text>
+
+        <text class="s3bN" x="20" y="274">Both lower rows match an S3 address. The /26 is the more specific match, so the S3 call takes it.</text>
+        <text class="s3bN" x="20" y="296">Addresses are documentation ranges, not real S3 addresses. Constructed Ironbark Freight example.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - nobody told the job to use the endpoint; the route table picked the most specific row, and for S3 that row now exists</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>A gateway endpoint is a route, not a box<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>AWS offers gateway endpoints for exactly two services. Its guide says: "Gateway VPC endpoints provide reliable connectivity to Amazon S3 and DynamoDB without requiring an internet gateway or a NAT device for your VPC." And on price: "There is no additional charge for using gateway endpoints."</p>
+        <p>The mechanism is the route table from session 2. Creating the endpoint adds a row, and the guide describes that row: "The destination is a prefix list for the service owned by AWS and the target is the gateway endpoint." A prefix list is a named set of address ranges that AWS maintains for a service, so you never type S3's addresses yourself. In the route table it appears, in AWS's words, as "a destination that specifies the prefix list ID of the service (pl-xxxxxxxx), and a target with the endpoint ID (vpce-xxxxxxxxxxxxxxxxx)."</p>
+        <p>Then longest prefix match does the work. AWS uses "the most specific route that matches the traffic (longest prefix match) to determine how to route the traffic." An S3 address matches the default row and the prefix-list row; the prefix-list row is narrower, so it wins.</p>
+        <p>Three limits worth knowing before you rely on one:</p>
+        <ul>
+          <li>Every route table that needs it must have the row: "Each subnet route table must have a route that sends traffic destined for the service to the gateway endpoint using the prefix list".</li>
+          <li>It is bound to its region: "A gateway endpoint is available only in the Region where you created it." Traffic to a bucket in another region, the guide says, "goes to the internet gateway because prefix lists are specific to a Region."</li>
+          <li>It serves the VPC only: "gateway endpoints do not allow access from on-premises networks, from peered VPCs in other AWS Regions, or through a transit gateway."</li>
+        </ul>
+        <p>One naming trap: AWS states that "Gateway endpoints do not use AWS PrivateLink, unlike other types of VPC endpoints." PrivateLink is the technology behind the other kind.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>An interface endpoint is a network interface with a bill<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Most AWS services have no gateway endpoint. For those, the private door is an interface endpoint, built on AWS PrivateLink. Here nothing changes in the route table. AWS's guide: "we create an endpoint network interface in the subnet and assign it a private IP address from the subnet address range." The service now has an address inside your own subnet, and the local route already reaches it.</p>
+        <p>You choose where those interfaces go: "You can configure your VPC endpoint with one subnet per Availability Zone." And because it is a network interface, it carries a security group (a firewall of allow rules): "The security group rules control the traffic that is allowed to the endpoint network interface from the resources in your VPC."</p>
+        <p>The bill follows the zones. AWS: "You are billed for each hour that your interface VPC endpoint is provisioned in each Availability Zone. You are also billed per GB of data processed." The list price, US East (N. Virginia), read 2026-11-29, is $0.01 an hour in each zone and $0.01 a GB. One endpoint in two zones is two hourly meters; eight services in two zones is sixteen.</p>
+        <p>S3 is the unusual service that offers both kinds. The S3 user guide compares them in a table, reproduced here as AWS wrote it:</p>
+        <table class="clean">
+          <tr><th>Gateway endpoints for Amazon S3</th><th>Interface endpoints for Amazon S3</th></tr>
+          <tr><td colspan="2">In both cases, your network traffic remains on the AWS network.</td></tr>
+          <tr><td>Use Amazon S3 public IP addresses</td><td>Use private IP addresses from your VPC to access Amazon S3</td></tr>
+          <tr><td>Use the same Amazon S3 DNS names</td><td>Require endpoint-specific Amazon S3 DNS names</td></tr>
+          <tr><td>Do not allow access from on premises</td><td>Allow access from on premises</td></tr>
+          <tr><td>Do not allow access from another AWS Region</td><td>Allow access from a VPC in another AWS Region by using VPC peering or AWS Transit Gateway</td></tr>
+          <tr><td>Not billed</td><td>Billed</td></tr>
+        </table>
+        <p>The same page gives the cost pattern AWS suggests: "optimize your networking costs by using gateway endpoints, which are not billed, for your in-VPC traffic." Reaching S3 from an office network or from another region is not taught here; the table shows why a team with that need looks at the interface kind.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Private DNS: why the code does not change<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A fair worry: if the service now lives at a private address in my subnet, does every job need a new URL? Usually not, and the reason is DNS, the system that turns a name into an address.</p>
+        <p>For interface endpoints AWS offers private DNS: "With private DNS, you can continue to make requests to a service using the DNS name for its public endpoint". Behind that, the guide says, "we create a hidden, AWS-managed private hosted zone for you." Inside your VPC the service's normal name now answers with the endpoint's private address; outside your VPC nothing changed.</p>
+        <p>It has one prerequisite, also from the documentation: "To use private DNS, you must enable DNS hostnames and DNS resolution for your VPC." Those are two VPC settings. If an interface endpoint exists and calls still leave through the NAT gateway, these two settings are the first thing to ask about.</p>
+        <p>A gateway endpoint needs none of this. As the S3 table above says, it uses the same S3 names and S3's public addresses; only the route changes. Either way, the line of code in the job stays as it was.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>Glue does not treat the S3 endpoint as optional.</strong> AWS Glue's guide on network access says it flatly: "To access Amazon S3 from within your VPC, a VPC endpoint is required." Glue's own page on S3 endpoints explains what that buys, "you don't need an internet gateway, a NAT device, or a virtual private gateway in your VPC.", and names the kind to build: "follow the steps to create an Amazon S3 VPC endpoint of type Gateway." For a lake read by Glue jobs, the free door is also the documented one.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers endpoint policies and the NAT versus endpoints question</span>
+      <h2>A policy on the door, and the bill for each design</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">An endpoint is more than a path. It can carry its own policy, which makes it one more hop that can say no. That is useful: it lets a platform team say "from these subnets, S3 means our lake and nothing else". It is also the easiest way to break two things you did not know were using S3. The figure shows the Constructed Ironbark Freight example after someone tightened the policy on the S3 gateway endpoint to the two lake buckets.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 314" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Three S3 calls arrive at the S3 gateway endpoint, whose policy allows only the buckets ironbark-lake-raw and ironbark-lake-curated. The ingest job reading the raw bucket arrives at S3. The ingest job reading an open weather file from the bucket open-weather-archive is blocked at the endpoint policy. The data app downloading image layers that ECR keeps in S3 is blocked at the endpoint policy.">
+        <defs>
+          <filter id="s3cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="57" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s3cHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s3cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s3cH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s3cL { font: 600 11px Inter, sans-serif; fill: #16242E; }
+          .s3cS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s3cA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s3cM { font: 400 11px ui-monospace, Menlo, monospace; fill: #4D5E69; }
+          .s3cN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s3cA" x="20" y="36">THREE S3 CALLS FROM PRIVATE SUBNETS</text>
+        <text class="s3cA" x="340" y="36">THE POLICY ON THE ENDPOINT</text>
+        <text class="s3cA" x="630" y="36">OUTCOME</text>
+
+        <g filter="url(#s3cSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="60" width="250" height="50" rx="10" transform="rotate(-0.3 145 85)" fill="#FFFFFF"/>
+          <rect x="20" y="130" width="250" height="50" rx="10" transform="rotate(0.3 145 155)" fill="#FFFFFF"/>
+          <rect x="20" y="200" width="250" height="50" rx="10" transform="rotate(-0.2 145 225)" fill="#FFFFFF"/>
+          <rect x="340" y="50" width="220" height="210" rx="12" transform="rotate(0.2 450 155)" fill="#EEF4F7"/>
+          <rect x="356" y="104" width="188" height="50" rx="8" fill="#FF9900"/>
+          <rect x="630" y="60" width="235" height="50" rx="10" transform="rotate(0.3 747 85)" fill="#FFFFFF"/>
+          <rect x="630" y="130" width="235" height="50" rx="10" stroke-dasharray="5 5" fill="#FFFFFF"/>
+          <rect x="630" y="200" width="235" height="50" rx="10" stroke-dasharray="5 5" fill="#FFFFFF"/>
+          <path d="M276 85 L334 85" marker-end="url(#s3cAr)"/>
+          <path d="M276 155 L334 155" marker-end="url(#s3cAr)"/>
+          <path d="M276 225 L334 225" marker-end="url(#s3cAr)"/>
+          <path d="M566 85 L624 85" marker-end="url(#s3cAr)"/>
+        </g>
+
+        <text class="s3cH" x="34" y="81">Ingest job reads the raw bucket</text>
+        <text class="s3cM" x="34" y="98">ironbark-lake-raw</text>
+        <text class="s3cH" x="34" y="151">Ingest job reads a weather file</text>
+        <text class="s3cM" x="34" y="168">open-weather-archive</text>
+        <text class="s3cH" x="34" y="221">Data app downloads image layers</text>
+        <text class="s3cS" x="34" y="238">layers that ECR keeps in S3</text>
+
+        <text class="s3cH" x="356" y="76">S3 gateway endpoint</text>
+        <text class="s3cS" x="356" y="93">its policy allows only:</text>
+        <text class="s3cM" x="366" y="124" style="fill:#16242E">ironbark-lake-raw</text>
+        <text class="s3cM" x="366" y="142" style="fill:#16242E">ironbark-lake-curated</text>
+        <text class="s3cS" x="356" y="180">Any other bucket through</text>
+        <text class="s3cS" x="356" y="196">this endpoint is refused,</text>
+        <text class="s3cS" x="356" y="212">whatever the role allows.</text>
+
+        <text class="s3cH" x="644" y="81">Arrives at S3</text>
+        <text class="s3cS" x="644" y="98">the bucket is on the list</text>
+        <text class="s3cL" x="644" y="151">Blocked at the endpoint policy</text>
+        <text class="s3cS" x="644" y="168">a public bucket, not listed</text>
+        <text class="s3cL" x="644" y="221">Blocked at the endpoint policy</text>
+        <text class="s3cS" x="644" y="238">ECR's layer storage, not listed</text>
+
+        <text class="s3cN" x="20" y="286">Both refusals name the same hop. Neither role changed. Constructed Ironbark Freight example.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - a policy that lists only your own buckets also refuses every bucket you read but do not own, and image layers are one of those</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>A second policy on the same call<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>AWS defines an endpoint policy as "a resource-based policy that you attach to a VPC endpoint to control which AWS principals can use the endpoint to access an AWS service." A principal is whoever is making the call: here, the role a job runs as.</p>
+        <p>Two facts shape everything else:</p>
+        <ul>
+          <li><strong>The default is wide open.</strong> "The default endpoint policy grants full access to the endpoint." And you get it without asking: "If you don't attach an endpoint policy, we attach the default endpoint policy." A new endpoint therefore changes the path and nothing about who may do what.</li>
+          <li><strong>It can refuse; it never grants.</strong> "An endpoint policy does not override or replace identity-based policies or resource-based policies." The job's role must still allow the read, and the bucket's own policy still applies. The endpoint policy is one more hop that has to say yes.</li>
+        </ul>
+        <p>The common tightening is by bucket. The S3 guide: "You can create an endpoint policy that restricts access to only specific Amazon S3 buckets." This is the example policy from that page, with AWS's own placeholder bucket name:</p>
+        <div class="prompt-box good"><span class="label">AWS's documentation example · an endpoint policy for one bucket (read it, nothing to run)</span>{
+  "Version": "2012-10-17",
+  "Id": "Policy1415115909151",
+  "Statement": [
+    {
+      "Sid": "Access-to-specific-bucket-only",
+      "Principal": "*",
+      "Action": [ "s3:GetObject", "s3:PutObject" ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:s3:::amzn-s3-demo-bucket1",
+        "arn:aws:s3:::amzn-s3-demo-bucket1/*"
+      ]
+    }
+  ]
+}</div>
+        <p>The <code>"Principal": "*"</code> line is not carelessness. For this kind of endpoint the documentation requires it: "With gateway endpoints, the Principal element must be set to *. To specify a principal, use the aws:PrincipalArn condition key." So narrowing by caller is done with a condition, not in the Principal line. How statements and conditions are written is taught in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">IAM policies as code</a>.</p>
+        <p>There is a lock in the other direction too. A bucket policy can insist that calls come through one endpoint; AWS describes a bucket policy that "restricts access to a specific endpoint by using the aws:sourceVpce condition key." The endpoint policy limits where the subnet can go; the bucket policy limits where the bucket can be reached from.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The tightening that breaks two things<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Ironbark's platform team makes a sensible-looking change: the S3 gateway endpoint's policy now lists the two lake buckets, <code>ironbark-lake-raw</code> and <code>ironbark-lake-curated</code>, and nothing else. On the bench, 5 of 7 intended requests still arrive. Two stop, and both name the same deciding hop: endpoint policy.</p>
+        <table class="clean">
+          <tr><th>Request</th><th>Why it stopped</th></tr>
+          <tr><td>The ingest job reads an open weather file from a public dataset bucket</td><td>The bucket <code>open-weather-archive</code> belongs to someone else. It was never on the list, because nobody thinks of a public dataset as "our S3 access".</td></tr>
+          <tr><td>The data app pulls its container image from ECR</td><td>ECR is the registry where container images are kept, and it stores the image's layers in S3. The ECR documentation says so when it explains its networking: "The gateway endpoint is required because Amazon ECR uses Amazon S3 to store your image layers." The layer bucket is not yours and is not on the list.</td></tr>
+        </table>
+        <p>The second one is the surprise. Nobody on the team wrote a line of code that reads S3 for the app, and the symptom is an app that will not start. The role is fine, the route is fine, and the refusal comes from a policy on a network component. Session 5 walks the image pull leg by leg.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>NAT or endpoints at Ironbark's size: both bills<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>"Replace the NAT gateway with endpoints" is common advice, and AWS's own NAT pricing guide points that way: "consider creating an interface endpoint or gateway endpoint for these services." Whether it saves money depends on which kind of endpoint and how much traffic. Here are the bench's numbers for Ironbark's 460 GB a month, all modelled from list price, US East (N. Virginia), read 2026-11-29, over 730 hours:</p>
+        <table class="clean">
+          <tr><th>Foundation</th><th>Modelled cost a month</th><th>What the line is made of</th></tr>
+          <tr><td>3 · + NAT gateway</td><td>$53.55</td><td>One NAT gateway $32.85, plus 460 GB through it $20.70</td></tr>
+          <tr><td>4 · + S3 gateway endpoint</td><td>$33.57</td><td>The same $32.85, plus 16 GB through NAT $0.72. The 444 GB of S3 traffic moved to the free gateway endpoint</td></tr>
+          <tr><td>5 · + ECR interface endpoints</td><td>$62.70</td><td>NAT $32.85, 14 GB through it $0.63, four endpoint network interfaces for 730 hours $29.20, 2 GB through them $0.02</td></tr>
+          <tr><td>Trap · interface endpoints for everything</td><td>$121.36</td><td>No NAT gateway. 16 endpoint network interfaces (8 services in 2 zones) $116.80, plus 456 GB $4.56. And only 6 of 7 intended requests arrive: the pypi.org call is blocked at the route table, because no endpoint exists for the public internet</td></tr>
+        </table>
+        <p>Read it honestly. The gateway endpoint is a clear saving. The ECR interface endpoints cost more than they save at this traffic; what they buy is an image pull that no longer depends on the NAT path. The all-endpoint design is the most expensive and reaches less. The bench prints where it would turn around: above 2,399 GB a month against one NAT gateway, and above 1,460 GB against one NAT gateway per zone. Ironbark moves 460.</p>
+        <p>So the disagreement is real. One side says a NAT gateway is the simple, cheaper answer for a small team and endpoints are a cost you add on purpose. The other says every call that leaves through NAT depends on the internet path, and removing that dependency is worth a known monthly figure. Both can show a bill. The model leaves out data transfer out, public IPv4 address charges and the services themselves, so treat it as two price lines compared, not a forecast. The full scorecard is on <a href="06-cloudwatch-and-the-reachability-bench.html">the reachability bench</a>.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>An old bucket-policy habit stops working behind an endpoint.</strong> Many teams restrict a bucket to their office or NAT address with an IP condition. The AWS guide to gateway endpoints for S3 warns: "You can't use the aws:SourceIp condition in an identity policy or a bucket policy for requests to Amazon S3 that traverse a VPC endpoint." If a bucket policy of that kind exists, check it before the endpoint goes in, not after the first job fails.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Trace the ingest job's call to S3, three ways</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">One call, three foundations. In the Constructed Ironbark Freight example the ingest job reads yesterday's parcel scans from the raw bucket every night. You will send that same call across the private-only network, then with a NAT gateway, then with the S3 gateway endpoint, and read the hop-by-hop path the page prints each time. Then you will change the request, and finally break the endpoint with a policy.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 318" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The same call drawn as three lanes. Lane one, private subnets with no route out: the ingest job reaches the route table, which has only the local row, and the call is blocked at the route table. Lane two, with a NAT gateway: the route table sends 0.0.0.0/0 to nat-a, the NAT gateway carries the call, metered, and it arrives at the raw bucket. Lane three, with the S3 gateway endpoint: the route table sends pl-s3 to vpce-s3, the gateway endpoint carries the call, not metered, and it arrives at the raw bucket.">
+        <defs>
+          <filter id="s3dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="59" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s3dHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s3dAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s3dH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s3dL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s3dS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s3dA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s3dM { font: 400 11px ui-monospace, Menlo, monospace; fill: #4D5E69; }
+          .s3dN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s3dA" x="20" y="30">FOUNDATION</text>
+        <text class="s3dA" x="180" y="30">THE CALL</text>
+        <text class="s3dA" x="340" y="30">ROUTE TABLE</text>
+        <text class="s3dA" x="540" y="30">WHAT CARRIES IT</text>
+        <text class="s3dA" x="750" y="30">S3</text>
+
+        <g filter="url(#s3dSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="180" y="46" width="110" height="52" rx="10" transform="rotate(-0.4 235 72)" fill="#FFFFFF"/>
+          <rect x="340" y="46" width="150" height="52" rx="10" transform="rotate(0.3 415 72)" fill="#EEF4F7"/>
+          <path d="M296 72 L334 72" marker-end="url(#s3dAr)"/>
+
+          <rect x="180" y="118" width="110" height="52" rx="10" transform="rotate(0.4 235 144)" fill="#FFFFFF"/>
+          <rect x="340" y="118" width="150" height="52" rx="10" transform="rotate(-0.3 415 144)" fill="#EEF4F7"/>
+          <rect x="540" y="118" width="160" height="52" rx="10" transform="rotate(0.3 620 144)" fill="#FFFFFF"/>
+          <rect x="750" y="118" width="110" height="52" rx="10" transform="rotate(-0.4 805 144)" fill="url(#s3dHc)"/>
+          <path d="M296 144 L334 144" marker-end="url(#s3dAr)"/>
+          <path d="M496 144 L534 144" marker-end="url(#s3dAr)"/>
+          <path d="M706 144 L744 144" marker-end="url(#s3dAr)"/>
+
+          <rect x="180" y="190" width="110" height="52" rx="10" transform="rotate(-0.3 235 216)" fill="#FFFFFF"/>
+          <rect x="340" y="190" width="150" height="52" rx="10" transform="rotate(0.3 415 216)" fill="#EEF4F7"/>
+          <rect x="540" y="190" width="160" height="52" rx="10" transform="rotate(-0.3 620 216)" fill="#FF9900"/>
+          <rect x="750" y="190" width="110" height="52" rx="10" transform="rotate(0.4 805 216)" fill="url(#s3dHc)"/>
+          <path d="M296 216 L334 216" marker-end="url(#s3dAr)"/>
+          <path d="M496 216 L534 216" marker-end="url(#s3dAr)"/>
+          <path d="M706 216 L744 216" marker-end="url(#s3dAr)"/>
+        </g>
+
+        <text class="s3dH" x="20" y="68">2 · No route out</text>
+        <text class="s3dS" x="20" y="85">private subnets only</text>
+        <text class="s3dH" x="20" y="140">3 · + NAT gateway</text>
+        <text class="s3dS" x="20" y="157">default route added</text>
+        <text class="s3dH" x="20" y="212">4 · + S3 endpoint</text>
+        <text class="s3dS" x="20" y="229">prefix-list route added</text>
+
+        <text class="s3dH" x="192" y="68">Ingest job</text>
+        <text class="s3dM" x="192" y="85">s3:GetObject</text>
+        <text class="s3dH" x="192" y="140">Ingest job</text>
+        <text class="s3dM" x="192" y="157">s3:GetObject</text>
+        <text class="s3dH" x="192" y="212">Ingest job</text>
+        <text class="s3dM" x="192" y="229">s3:GetObject</text>
+
+        <text class="s3dL" x="352" y="68">No matching row</text>
+        <text class="s3dS" x="352" y="85">only the local row</text>
+        <text class="s3dL" x="352" y="140">Default row</text>
+        <text class="s3dM" x="352" y="157">0.0.0.0/0 to nat-a</text>
+        <text class="s3dL" x="352" y="212">Prefix-list row</text>
+        <text class="s3dM" x="352" y="229">pl-s3 to vpce-s3</text>
+
+        <text class="s3dL" x="540" y="68">Blocked at the route table</text>
+        <text class="s3dS" x="540" y="85">the call never leaves the subnet</text>
+        <text class="s3dH" x="554" y="140">NAT gateway</text>
+        <text class="s3dS" x="554" y="157">arrives, metered</text>
+        <text class="s3dH" x="554" y="212">Gateway endpoint</text>
+        <text class="s3dS" x="554" y="229" style="fill:#16242E">arrives, not metered</text>
+
+        <rect x="760" y="130" width="90" height="28" rx="6" fill="#FFFFFF"/>
+        <text class="s3dH" x="770" y="149">Raw bucket</text>
+        <rect x="760" y="202" width="90" height="28" rx="6" fill="#FFFFFF"/>
+        <text class="s3dH" x="770" y="221">Raw bucket</text>
+
+        <text class="s3dN" x="20" y="276">Same job, same role, same line of code. Only the route table changed between the three lanes.</text>
+        <text class="s3dN" x="20" y="298">Constructed Ironbark Freight example.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the call is identical in all three lanes; the route table decides whether it stops, pays or passes free</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Read the call before you send it.</strong> The ingest job is a Glue job. It runs in subnet private-a as the role <code>ironbark-ingest-job</code>, and tonight's call is one read of one object. Written as a command line it would look like this. Notice what is absent: nothing in the call says which path to take. The job names a bucket; the network decides the rest.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · CLI walkthrough · what the ingest job's call is (read it, nothing to run; constructed)</span># runs in:  private-a (10.0.10.0/24)
+# runs as:  arn:aws:iam::111122223333:role/ironbark-ingest-job
+# action:   s3:GetObject
+
+aws s3api get-object \
+  --bucket ironbark-lake-raw \
+  --key scans/yesterday.parquet \
+  scans.parquet</div>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="try" data-rungs="private,nat,s3gw,tight" data-rung="private" data-req="raw-read"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Send it with no route out.</strong> Leave the foundation on <em>2 · Private subnets, no route out</em> and the request on <em>Ingest job reads yesterday's parcel scans from the raw bucket</em>. The page prints "Blocked at the route table". Read the path above the verdict: the security group let the call leave the job, and then no row in the private route table matched an S3 address. This is the situation behind a documented AWS Glue error, the troubleshooting heading "Error: Could not find S3 endpoint or NAT gateway for subnetId in VPC". The error message already lists both fixes.</p>
+      </div>
+      <div class="step">
+        <p><strong>Add the NAT gateway.</strong> Switch the foundation to <em>3 · + NAT gateway</em> and keep the same request. It arrives, and the path names the NAT gateway as the hop that carried it. Nothing about the job or its role changed; the private route table gained a default row. Every gigabyte of that read is now on the meter from Part 1.</p>
+      </div>
+      <div class="step">
+        <p><strong>Add the S3 gateway endpoint.</strong> Switch to <em>4 · + S3 gateway endpoint</em>, same request. It arrives again, and this time the path says the route table's most specific match is the S3 prefix list and the gateway endpoint carries the call. The NAT gateway is still there and its default row still matches; it simply lost to a narrower row. This is the table the route decision was made from.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · the private route table at rung 4 (constructed)</span>DESTINATION                 TARGET
+10.0.0.0/16                 local
+0.0.0.0/0                   nat-a
+pl-s3 (198.51.100.0/26)     vpce-s3      &lt;- more specific than 0.0.0.0/0, so S3 calls take this one</div>
+      </div>
+      <div class="step">
+        <p><strong>Change the destination, keep the foundation.</strong> Stay on <em>4 · + S3 gateway endpoint</em> and change the request to <em>Ingest job installs a Python package from pypi.org</em>. It arrives, through the NAT gateway. The prefix-list row covers S3 addresses only, so this call matches just the default row. No endpoint exists for the public internet, which is why AWS Glue's guide says: "If your job needs to access both VPC resources and the public internet, the VPC needs to have a Network Address Translation (NAT) gateway".</p>
+      </div>
+      <div class="step">
+        <p><strong>Tighten the endpoint policy and watch two things stop.</strong> Switch the foundation to <em>Break · endpoint policy: lake buckets only</em>. First try <em>Ingest job reads an open weather file from a public dataset bucket</em>: the page prints "Blocked at the endpoint policy". Then try <em>Data app pulls its container image from ECR</em>: also "Blocked at the endpoint policy". Read each path to the hop that refused. The route was fine and the role was never asked. Now switch the request back to the raw bucket read and confirm it still arrives: the policy does exactly what it says.</p>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>When you tighten an endpoint policy, list every bucket the subnet legitimately reads.</strong> That includes the ones you do not own: public datasets, a partner's drop bucket, and the storage a managed service uses on your behalf, such as the S3 storage behind ECR image layers. Write the list first, from what the workloads actually call, and tighten second. A policy written from "our buckets" is written from the wrong list.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 4</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Ask for one number and one path.</strong> How many gigabytes do your jobs move to and from S3 in a month, and does that traffic cross a NAT gateway? If nobody knows either answer, note who would.</li>
+      <li><strong>Price it with the two list prices.</strong> Take the NAT gateway list price, US East (N. Virginia), read 2026-11-29: $0.045 an hour and $0.045 a GB. Work out the hours line and the gigabytes line for your own volume, label the result "modelled from list price", and check the current price for your own region before you show it to anyone.</li>
+      <li><strong>List the AWS services your platform calls from private subnets.</strong> S3 is the obvious one. Look for the quiet ones too: the image registry, logs, secrets, the credential service. Mark which have an endpoint today.</li>
+      <li><strong>Find out whether any endpoint has a policy other than the default.</strong> If one does, ask who wrote the list of buckets or actions on it, and when it was last compared with what the workloads read.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 3 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">1 · At rung 4 the NAT gateway is still there and its default route still matches every S3 address. Why does Ironbark's S3 traffic stop being charged by it?</p>
+      <button class="qopt" type="button">A · S3 traffic is always free through a NAT gateway inside one region</button>
+      <button class="qopt" type="button">B · The job's code was changed to call the endpoint by name</button>
+      <button class="qopt" type="button">C · The prefix-list route is more specific, so longest prefix match sends S3 calls to the gateway endpoint, which has no charge</button>
+      <button class="qopt" type="button">D · A gateway endpoint switches the NAT gateway off</button>
+      <p class="qwhy">Both rows match. The route table uses the most specific one, and for S3 addresses that is the prefix-list row pointing at the gateway endpoint. The NAT gateway keeps carrying everything else.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">2 · Which statement about an endpoint policy is correct?</p>
+      <button class="qopt" type="button">A · It can refuse a call the role allows, and it never grants anything beyond what the role's own policy allows</button>
+      <button class="qopt" type="button">B · It replaces the role's permission policy for calls through the endpoint</button>
+      <button class="qopt" type="button">C · A new endpoint starts with a policy that denies everything</button>
+      <button class="qopt" type="button">D · It only applies to interface endpoints, never to gateway endpoints</button>
+      <p class="qwhy">AWS: an endpoint policy "does not override or replace identity-based policies or resource-based policies". It is one more hop that must say yes, and its default grants full access.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">3 · At Ironbark's 460 GB a month, the bench models interface endpoints for everything at $121.36 and one NAT gateway at $53.55. Why is the all-endpoint design the dearer one?</p>
+      <button class="qopt" type="button">A · Interface endpoints charge more for each gigabyte than a NAT gateway does</button>
+      <button class="qopt" type="button">B · Gateway endpoints carry an hourly fee that adds up</button>
+      <button class="qopt" type="button">C · Endpoints are only billed when a NAT gateway is absent</button>
+      <button class="qopt" type="button">D · Interface endpoints are billed for each endpoint, in each zone, every hour; the crossover against one NAT gateway is above 2,399 GB a month</button>
+      <p class="qwhy">The gigabyte price is lower on an interface endpoint, but sixteen hourly meters outweigh it at this volume. The design only wins past the crossover, and Ironbark moves 460 GB.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">NAT gateways and their pricing shape</span><span class="note">Amazon VPC User Guide and the Amazon VPC pricing page: what a NAT gateway does, where it lives, one per zone guidance, the two charges, the worked S3 example; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">List prices</span><span class="note">NAT gateway and interface endpoint rates are list price, US East (N. Virginia), read 2026-11-29 from AWS's own price feed, because the pricing page draws those cells by script; prices move</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Gateway endpoints, interface endpoints, endpoint policies</span><span class="note">AWS PrivateLink guide and the S3 user guide: prefix-list routes, limits, private DNS, billing shape, the S3 comparison table, policy defaults and the example policy; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">AWS Glue and Amazon ECR networking pages</span><span class="note">Glue's S3 endpoint requirement and its documented error; ECR's statement that image layers are stored in S3; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">NAT or endpoints at small scale</span><span class="note">Contested. AWS suggests endpoints; the modelled bills at 460 GB a month are shown for each design and the question is left open</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Not taught here</span><span class="note">Regional NAT gateways, DynamoDB endpoint detail and access from on-premises networks are named only; data transfer out and public IPv4 charges are not modelled</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; its network, its 460 GB of monthly traffic, its route table and every bench figure are invented for teaching</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 3 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>NAT gateway: two meters</b><span>Charged for each hour it is available and each gigabyte it processes, S3 traffic included. One lives in one Availability Zone.</span></div>
+      <div class="cheat-item"><b>Gateway endpoint</b><span>A free route for S3 and DynamoDB: a prefix-list row in the route table that beats the default row by being more specific.</span></div>
+      <div class="cheat-item"><b>Interface endpoint</b><span>A network interface with a private address in your subnet, billed for each zone, each hour, plus each gigabyte.</span></div>
+      <div class="cheat-item"><b>Private DNS</b><span>The service's normal name answers with the endpoint's private address inside the VPC, so the code does not change.</span></div>
+      <div class="cheat-item"><b>Endpoint policy</b><span>Defaults to full access. It can refuse a call; it never grants beyond what the role's own policy allows.</span></div>
+      <div class="cheat-item"><b>The crossover line</b><span>In the constructed bench, interface endpoints for everything beat one NAT gateway only above 2,399 GB a month. Know your own volume first.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>The network path is built: a call from a private subnet can now reach S3, and you can say which hop carried it. Session 4 turns to who is calling. Roles, trust policies, temporary credentials, and a deployment pipeline that proves who it is with no stored keys at all.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 3 of 6 · learn-aws-foundation-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="02-a-vpc-with-private-subnets.html">← Prev: A VPC with private subnets</a> &nbsp;·&nbsp; <a href="04-roles-trust-and-oidc.html">Next: Roles, trust and OIDC →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/awf-sample.js?v=1"></script>
+<script src="../assets/awf-live.js?v=2"></script>
+<script src="../assets/app.js?v=1"></script>
+</body>
+</html>

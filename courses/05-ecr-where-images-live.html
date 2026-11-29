@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 5 of 6. Amazon ECR for data teams: registries and repositories, tags that move and digests that do not, immutable tags, scan on push, lifecycle policies that keep the right images, and pulling an image with no route to the internet.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="ECR: where images live - learn aws foundation with phoebe">
+<meta property="og:description" content="Session 5 of 6. Where a container image is kept, how a tag can lie, who reads the scan, which images a lifecycle rule throws away, and why a private pull needs S3 too.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/05-ecr-where-images-live.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ECR: where images live - learn aws foundation with phoebe">
+<meta name="twitter:description" content="Session 5 of 6. Tags, digests, scans, lifecycle rules and private pulls: the images piece of the foundation.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 5 · ECR: where images live - learn aws foundation with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=2">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-aws-foundation-with-phoebe</a> / Session 5 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn AWS Foundation for Data Platforms with Phoebe · Session 5 of 6</div>
+    <h1>ECR: where <span class="accent">images live</span></h1>
+    <p class="sub">Every container a data platform runs starts as an image someone pushed to a registry. Which image actually runs, whether anyone looked inside it, which old images get thrown away, and whether the pull can happen without the internet: four questions that belong to the images piece of the foundation. Tonight we answer each one for Ironbark's data app.</p>
+    <div class="chip-row">
+      <span class="chip level">🟡 Core</span>
+      <span class="chip audience">Data leaders and analysts whose platform runs a container</span>
+      <span class="chip audience">Browser only, no AWS account needed</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · Repositories, tags, scans, lifecycle</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: keep the last 10 images</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">Sessions 2 to 4 built the network and the identity pieces under Ironbark's platform (Constructed Ironbark Freight example). Its data app is a container: packaged code plus everything it needs to run, built once and started anywhere. That package is the image, and it has to be kept somewhere the app can fetch it from. On AWS that place is usually Amazon ECR. Whether the app runs Lambda-style or as a long-lived container is a compute choice taught in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b5-lambda-or-a-container.html">Lambda or a container</a>; running the app on ECS and Fargate is elsewhere in the series. Tonight is only about where the image lives and how it gets out.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> A lifecycle policy for Ironbark's repository that you wrote and broke on purpose, the reason a "keep the last 10" rule can quietly delete two release images, and the three endpoints a private subnet needs before an image pull can arrive without a NAT gateway.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers registry, repositories, tags and digests, tag immutability</span>
+      <h2>A label that moves, and a name that does not</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">When someone says "we deployed latest", ask which latest. A tag is a name a person typed at push time, and by default the next push can hand that name to a different image. The image itself also has a name nobody typed: a fingerprint of its exact content. Knowing which of the two your deploy uses is the difference between "we run what we tested" and "we run whatever was pushed last".</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 344" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Left panel, a mutable repository: the tag latest first sat on image A, a new push moved it to image B, and a deploy pinned by digest A still points at image A. Right panel, an immutable repository: latest is fixed on image A, and a second push of latest with new content is refused with ImageTagAlreadyExistsException.">
+        <defs>
+          <filter id="s5aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="51" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s5aHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s5aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s5aH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s5aL { font: 600 12px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s5aS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s5aA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s5aM { font: 400 11px ui-monospace, Menlo, monospace; fill: #16242E; }
+          .s5aN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s5aA" x="36" y="28">MUTABLE REPOSITORY · THE DEFAULT</text>
+        <text class="s5aA" x="466" y="28">IMMUTABLE REPOSITORY</text>
+
+        <g filter="url(#s5aSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="40" width="410" height="260" rx="14" transform="rotate(-0.2 225 170)" fill="#FFFFFF"/>
+          <rect x="450" y="40" width="410" height="260" rx="14" transform="rotate(0.2 655 170)" fill="#FFFFFF"/>
+          <rect x="74" y="96" width="90" height="30" rx="8" stroke-dasharray="5 5" fill="#FFFFFF"/>
+          <rect x="286" y="96" width="90" height="30" rx="8" transform="rotate(0.6 331 111)" fill="#FF9900"/>
+          <path d="M168 100 Q 225 62 280 100" marker-end="url(#s5aAr)"/>
+          <path d="M119 130 L119 146" stroke-dasharray="4 4"/>
+          <path d="M331 130 L331 146" marker-end="url(#s5aAr)"/>
+          <rect x="44" y="150" width="150" height="70" rx="10" transform="rotate(-0.5 119 185)" fill="#EEF4F7"/>
+          <rect x="256" y="150" width="150" height="70" rx="10" transform="rotate(0.5 331 185)" fill="#EEF4F7"/>
+          <rect x="44" y="244" width="150" height="40" rx="8" transform="rotate(0.4 119 264)" fill="#FFFFFF"/>
+          <path d="M119 240 L119 226" marker-end="url(#s5aAr)"/>
+          <rect x="510" y="96" width="90" height="30" rx="8" transform="rotate(-0.6 555 111)" fill="#FF9900"/>
+          <path d="M555 130 L555 146" marker-end="url(#s5aAr)"/>
+          <rect x="480" y="150" width="150" height="70" rx="10" transform="rotate(0.5 555 185)" fill="#EEF4F7"/>
+          <rect x="686" y="150" width="150" height="70" rx="10" stroke-dasharray="6 5" transform="rotate(-0.5 761 185)" fill="#FFFFFF"/>
+          <path d="M682 185 L655 185" marker-end="url(#s5aAr)"/>
+          <path d="M652 170 L652 200" stroke-width="3"/>
+        </g>
+
+        <text class="s5aL" x="119" y="116">latest</text>
+        <text class="s5aL" x="331" y="116">latest</text>
+        <text class="s5aS" x="225" y="58" text-anchor="middle">a new push moves the tag</text>
+        <text class="s5aH" x="60" y="178">Image A</text>
+        <text class="s5aS" x="60" y="196">sha256 digest A</text>
+        <text class="s5aH" x="272" y="178">Image B</text>
+        <text class="s5aS" x="272" y="196">sha256 digest B</text>
+        <text class="s5aS" x="60" y="268" style="fill:#16242E">pinned @digest A</text>
+        <text class="s5aS" x="210" y="262">still runs image A,</text>
+        <text class="s5aS" x="210" y="278">whatever latest says</text>
+
+        <text class="s5aL" x="555" y="116">latest</text>
+        <text class="s5aH" x="496" y="178">Image A</text>
+        <text class="s5aS" x="496" y="196">latest is fixed here</text>
+        <text class="s5aH" x="702" y="178">Second push</text>
+        <text class="s5aS" x="702" y="196">latest, new content</text>
+        <text class="s5aA" x="640" y="142">REFUSED</text>
+        <text class="s5aM" x="480" y="252">ImageTagAlreadyExistsException</text>
+        <text class="s5aS" x="480" y="272">the second push fails; latest still names image A</text>
+
+        <text class="s5aN" x="30" y="324">A tag is a label a person can move. A digest names exact content, so a deploy pinned to it cannot drift.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - on a mutable repository the same tag can name a different image tomorrow; pin by digest, or make the tag immutable</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>Registry, repository, image<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>AWS describes ECR as "an AWS managed container image registry service that is secure, scalable, and reliable." Three words to keep apart:</p>
+        <table class="clean">
+          <tr><th>Word</th><th>What it is</th><th>Ironbark</th></tr>
+          <tr><td><strong>Registry</strong></td><td>The per-account store. "Each AWS account is provided with a default private Amazon ECR registry."</td><td>Account 111122223333, region us-east-1</td></tr>
+          <tr><td><strong>Repository</strong></td><td>One named collection of images inside the registry. "Within a single Amazon ECR registry, you can have multiple repositories to organize your container images."</td><td><code>ironbark/data-app</code></td></tr>
+          <tr><td><strong>Image</strong></td><td>One packaged build of the code, with one or more tags and exactly one digest</td><td>The data app, version by version</td></tr>
+        </table>
+        <p>The registry has an address, and AWS gives its form: "The URL for your default private registry is https://aws_account_id.dkr.ecr.region.amazonaws.com". Add the repository name and you have the full image address Ironbark's app pulls from (Constructed Ironbark Freight example): <code>111122223333.dkr.ecr.us-east-1.amazonaws.com/ironbark/data-app</code>.</p>
+        <p>Docker cannot sign its requests the way the AWS CLI does. The docs say so plainly: "The Docker CLI doesn't support native IAM authentication methods." So there is a login step that swaps your AWS identity for a short-lived password.</p>
+        <div class="prompt-box good"><span class="label">CLI walkthrough · log Docker in to Ironbark's registry and pull (read it, nothing to run)</span>aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin 111122223333.dkr.ecr.us-east-1.amazonaws.com
+
+# illustrative output
+Login Succeeded
+
+# pull by tag
+docker pull 111122223333.dkr.ecr.us-east-1.amazonaws.com/ironbark/data-app:v1.9.0
+
+# pull by digest (digest shortened for the page)
+docker pull 111122223333.dkr.ecr.us-east-1.amazonaws.com/ironbark/data-app@sha256:9c1f...</div>
+        <p>The password expires: "A regional token is valid for 12 hours in the same AWS Region that issued the token." That regional token is the classic one from <code>get-login-password</code>; the current docs also describe a global token, and say "You can use a regional token or a global token to authenticate to an Amazon ECR private registry."</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Tags move, digests do not<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p><strong>A tag</strong> is a human label such as <code>v1.9.0</code> or <code>latest</code>. Unless someone changes the setting, it can be moved. The API reference for creating a repository says: "If this parameter is omitted, the default setting of MUTABLE will be used which will allow image tags to be overwritten."</p>
+        <p><strong>A digest</strong> is a fingerprint of the image's content. AWS defines it as "The sha256 digest of the image manifest." (The manifest is the short document that lists the image's layers.) Change one byte of the image and the digest changes, so a digest can only ever name one exact build.</p>
+        <p>You can pull with either. The docs give both forms: "The image name format should be registry/repository [:tag] to pull by tag, or registry /repository[@digest] to pull by digest."</p>
+        <table class="clean">
+          <tr><th></th><th>Tag</th><th>Digest</th></tr>
+          <tr><td>Who chooses it</td><td>The person or pipeline that pushes</td><td>Computed from the content</td></tr>
+          <tr><td>Can it point somewhere else tomorrow?</td><td>Yes, on a mutable repository</td><td>No</td></tr>
+          <tr><td>Good for</td><td>Reading, searching, release names</td><td>Deploys that must run exactly what was tested</td></tr>
+        </table>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Immutable tags, with exceptions<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The alternative to pinning every deploy by digest is to stop tags from moving at all. Set a repository to immutable and a second push of an existing tag fails; the AWS documentation states that "the ImageTagAlreadyExistsException error is returned if you push an image with a tag that is already in the repository".</p>
+        <p>The setting has four values today, listed in the API reference as "Valid Values: MUTABLE | IMMUTABLE | IMMUTABLE_WITH_EXCLUSION | MUTABLE_WITH_EXCLUSION". The two exclusion values exist for the common compromise: release tags never move, but a convenience tag such as <code>latest</code> may. The user guide's console steps say "to enable tag updates for a few immutable tags, enter tag names or use wildcards (*)".</p>
+        <div class="prompt-box good"><span class="label">CLI walkthrough · immutable, except latest (read it, nothing to run; Ironbark's repository name, region as on AWS's page)</span>aws ecr put-image-tag-mutability \
+  --repository-name ironbark/data-app \
+  --image-tag-mutability IMMUTABLE_WITH_EXCLUSION \
+  --image-tag-mutability-exclusion-filters filterType=WILDCARD,filter=latest \
+  --region us-east-2</div>
+        <p>One caution when you read the page yourself: its introduction still says tag immutability applies to every tag in a repository, while the same page documents the exclusion filters and gives the command above. Treat exclusions as current, and read the page again before you rely on either sentence.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The error that tells you the setting works.</strong> A pipeline that rebuilds and re-pushes <code>v1.9.0</code> to an immutable repository does not silently replace the release. It fails, and AWS documents why: "the ImageTagAlreadyExistsException error is returned if you push an image with a tag that is already in the repository". Teams new to immutability often read that error as a broken pipeline. It is the repository doing its job: a release name that cannot be reused.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers image scanning</span>
+      <h2>Scanning: who finds out what is inside</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">An image carries an operating system and a pile of libraries that nobody on the data team chose one by one. Some of them have known vulnerabilities. ECR can look for those when an image arrives. The scan is the easy half; the hard half is making sure a finding reaches somebody who will read it.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 410" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A push flows into the repository ironbark/data-app. Two lanes leave it: basic scanning, AWS native technology for operating system vulnerabilities, manual or on push; and enhanced scanning with Amazon Inspector, operating system and language packages, on push or continuous. Findings are bucketed by six severity values: critical, high, medium, low, informational, undefined. Both lanes send an EventBridge event when a scan completes, which goes to someone who reads it.">
+        <defs>
+          <filter id="s5bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="57" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s5bHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s5bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s5bH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s5bL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s5bK { font: 700 11px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s5bS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s5bA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s5bN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s5bA" x="20" y="28">A PUSH ARRIVES</text>
+        <text class="s5bA" x="330" y="38">TWO WAYS TO SCAN IT</text>
+        <text class="s5bA" x="730" y="108">THE SIGNAL</text>
+
+        <g filter="url(#s5bSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="150" width="110" height="60" rx="10" transform="rotate(-0.6 75 180)" fill="url(#s5bHc)"/>
+          <path d="M134 180 L156 180" marker-end="url(#s5bAr)"/>
+          <rect x="160" y="150" width="130" height="60" rx="10" transform="rotate(0.5 225 180)" fill="#EEF4F7"/>
+          <path d="M294 168 L328 124" marker-end="url(#s5bAr)"/>
+          <path d="M294 192 L328 228" marker-end="url(#s5bAr)"/>
+          <rect x="330" y="50" width="370" height="104" rx="12" transform="rotate(-0.3 515 102)" fill="#EEF4F7"/>
+          <rect x="330" y="170" width="370" height="104" rx="12" transform="rotate(0.3 515 222)" fill="#EEF4F7"/>
+          <path d="M704 102 L728 134" marker-end="url(#s5bAr)"/>
+          <path d="M704 222 L728 176" marker-end="url(#s5bAr)"/>
+          <rect x="730" y="120" width="130" height="70" rx="10" transform="rotate(0.5 795 155)" fill="#FFFFFF"/>
+          <path d="M795 194 L795 226" marker-end="url(#s5bAr)"/>
+          <rect x="730" y="230" width="130" height="70" rx="10" transform="rotate(-0.5 795 265)" fill="#FF9900"/>
+          <rect x="330" y="300" width="116" height="30" rx="8" transform="rotate(-0.4 388 315)" fill="#FFFFFF"/>
+          <rect x="457" y="300" width="116" height="30" rx="8" transform="rotate(0.4 515 315)" fill="#FFFFFF"/>
+          <rect x="584" y="300" width="116" height="30" rx="8" transform="rotate(-0.4 642 315)" fill="#FFFFFF"/>
+          <rect x="330" y="340" width="116" height="30" rx="8" transform="rotate(0.4 388 355)" fill="#FFFFFF"/>
+          <rect x="457" y="340" width="116" height="30" rx="8" transform="rotate(-0.4 515 355)" fill="#FFFFFF"/>
+          <rect x="584" y="340" width="116" height="30" rx="8" transform="rotate(0.4 642 355)" fill="#FFFFFF"/>
+        </g>
+
+        <rect x="30" y="164" width="96" height="32" rx="6" fill="#FFFFFF"/>
+        <text class="s5bH" x="38" y="178">docker push</text>
+        <text class="s5bS" x="38" y="192">a new image</text>
+        <text class="s5bH" x="174" y="176">Repository</text>
+        <text class="s5bS" x="174" y="194">ironbark/data-app</text>
+
+        <text class="s5bH" x="346" y="74">Basic scanning</text>
+        <text class="s5bS" x="346" y="94">AWS native technology, OS vulnerabilities (CVEs)</text>
+        <text class="s5bS" x="346" y="112">frequency: manual, or scan on push</text>
+        <text class="s5bS" x="346" y="130">findings: in ECR, or DescribeImageScanFindings</text>
+
+        <text class="s5bH" x="346" y="194">Enhanced scanning (Amazon Inspector)</text>
+        <text class="s5bS" x="346" y="214">OS and programming language packages</text>
+        <text class="s5bS" x="346" y="232">frequency: scan on push, or continuous</text>
+        <text class="s5bS" x="346" y="250">findings: in ECR and in Amazon Inspector</text>
+
+        <text class="s5bH" x="744" y="148">EventBridge</text>
+        <text class="s5bS" x="744" y="166">scan complete</text>
+        <text class="s5bS" x="744" y="182">event</text>
+        <text class="s5bH" x="744" y="258">Someone who</text>
+        <text class="s5bH" x="744" y="274">reads it</text>
+        <text class="s5bS" x="744" y="290" style="fill:#16242E">session 6</text>
+
+        <text class="s5bA" x="330" y="292">FINDINGS, BUCKETED BY SEVERITY</text>
+        <text class="s5bK" x="388" y="319">CRITICAL</text>
+        <text class="s5bK" x="515" y="319">HIGH</text>
+        <text class="s5bK" x="642" y="319">MEDIUM</text>
+        <text class="s5bK" x="388" y="359">LOW</text>
+        <text class="s5bK" x="515" y="359">INFORMATIONAL</text>
+        <text class="s5bK" x="642" y="359">UNDEFINED</text>
+        <text class="s5bS" x="24" y="318">The six severity values</text>
+        <text class="s5bS" x="24" y="334">as the API lists them;</text>
+        <text class="s5bS" x="24" y="350">no counts are shown.</text>
+
+        <text class="s5bN" x="20" y="394">A scan finds problems. Only the event, routed to a person, turns a finding into a fix.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - two scanning lanes, one severity scale, and one event that is worth nothing until it reaches a person</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Basic and enhanced, in one table<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th></th><th>Basic scanning</th><th>Enhanced scanning</th></tr>
+          <tr><td>Engine</td><td>"Amazon ECR basic scanning uses AWS native technology to scan your container images for software vulnerabilities."</td><td>"Amazon ECR enhanced scanning is an integration with Amazon Inspector which provides vulnerability scanning for your container images."</td></tr>
+          <tr><td>What it looks at</td><td>Operating system packages, checked against the CVE database (the public list of known vulnerabilities)</td><td>"Your container images are scanned for both operating systems and programming language package vulnerabilities."</td></tr>
+          <tr><td>When</td><td>"Two scanning frequencies: Manual and scan on push"</td><td>"Two scanning frequencies: Scan on push and continuous scan"</td></tr>
+          <tr><td>Where findings appear</td><td>The ECR console, or the DescribeImageScanFindings API</td><td>"You can view the scan findings with both Amazon ECR and with Amazon Inspector directly."</td></tr>
+        </table>
+        <p>For a data app, the language-package line matters. Most of what a Python data app ships is Python libraries, and basic scanning describes itself as looking for operating system vulnerabilities. The scanning pages read for this session describe the basic engine only as "AWS native technology", so describe it that way and name no other engine. Enhanced scanning is charged by Amazon Inspector, not by ECR (Real world, below).</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Scan on push, and what happens next<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>The setting is per repository: "Each repository can be configured to scan on push. This ensures that each new image pushed to the repository is scanned." For Ironbark (Constructed Ironbark Freight example), that means every image the pipeline pushes to <code>ironbark/data-app</code> gets a scan without anyone remembering to ask.</p>
+        <p>Each finding carries a severity, and the API lists the values as "Valid Values: INFORMATIONAL | LOW | MEDIUM | HIGH | CRITICAL | UNDEFINED". For basic scans the docs say "You can retrieve the scan findings for the last completed basic image scan." through the console or DescribeImageScanFindings.</p>
+        <p>Then the part that connects to session 6: "When an image scan is completed, Amazon ECR sends an event to Amazon EventBridge." EventBridge is AWS's event router: a rule there can forward the event to a topic, a queue or a ticket. Nothing forwards it by default.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>A finding nobody reads<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Turning on scan on push is one checkbox, and it produces a comforting dashboard. It does not produce action. A CRITICAL finding that sits on an image page until someone happens to open it is the same failure as an alarm that tells no one.</p>
+        <p>Three questions to ask whoever owns your repositories:</p>
+        <ol>
+          <li>Is scan on push on for every repository the platform pulls from?</li>
+          <li>Is there an EventBridge rule for completed scans, and where does it send them?</li>
+          <li>Who is the named person, or rota, that reads a HIGH or CRITICAL finding, and what are they expected to do?</li>
+        </ol>
+        <p>Session 6 builds the other half of this: <a href="06-cloudwatch-and-the-reachability-bench.html">signals that reach a person</a>.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>Where the enhanced scanning bill comes from.</strong> AWS is precise about who charges for it: "There is no additional cost from Amazon ECR to use this feature, however there is a cost from Amazon Inspector to scan your images." A team that checks only its ECR line will not see it. Before switching every repository to continuous enhanced scanning, look at the Inspector pricing page for the region you run in.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers lifecycle policies and pulling privately</span>
+      <h2>Keep what matters, pull it privately</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A pipeline that pushes on every merge fills a repository fast: release builds, branch builds, untagged leftovers. A lifecycle policy is the rule set that decides which of them ECR deletes. Get the rule wrong and it deletes the release you needed to roll back to. And once the right images are kept, the app still has to fetch one from a private subnet, which takes more endpoints than most people expect.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 246" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Fourteen image tiles in a row, youngest on the left at 1 day, oldest on the right at 70 days. A keep 10 fence stands after the tenth tile. The four beyond it, main-52aa at 30 days, v1.7.3 at 41 days, an untagged image at 55 days and v1.7.2 at 70 days, are marked expires. Two of them, v1.7.3 and v1.7.2, are release images.">
+        <defs>
+          <filter id="s5cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="63" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <marker id="s5cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s5cV { font: 800 13px Inter, sans-serif; fill: #2B4A5E; text-anchor: middle; }
+          .s5cT { font: 400 11px Inter, sans-serif; fill: #4D5E69; text-anchor: middle; }
+          .s5cA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s5cE { font: 600 11px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s5cR { font: 700 11px Inter, sans-serif; fill: #8A4A00; text-anchor: middle; }
+          .s5cS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s5cN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s5cA" x="24" y="40">YOUNGEST</text>
+        <text class="s5cA" x="784" y="40">OLDEST</text>
+        <text class="s5cA" x="570" y="62">KEEP 10</text>
+
+        <g filter="url(#s5cSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M96 36 L770 36" marker-end="url(#s5cAr)"/>
+          <rect x="24" y="80" width="50" height="70" rx="8" transform="rotate(-0.6 49 115)" fill="#EEF4F7"/>
+          <rect x="80" y="80" width="50" height="70" rx="8" transform="rotate(0.6 105 115)" fill="#EEF4F7"/>
+          <rect x="136" y="80" width="50" height="70" rx="8" transform="rotate(-0.5 161 115)" fill="#EEF4F7"/>
+          <rect x="192" y="80" width="50" height="70" rx="8" transform="rotate(0.5 217 115)" fill="#EEF4F7"/>
+          <rect x="248" y="80" width="50" height="70" rx="8" transform="rotate(-0.6 273 115)" fill="#EEF4F7"/>
+          <rect x="304" y="80" width="50" height="70" rx="8" transform="rotate(0.6 329 115)" fill="#EEF4F7"/>
+          <rect x="360" y="80" width="50" height="70" rx="8" transform="rotate(-0.5 385 115)" fill="#EEF4F7"/>
+          <rect x="416" y="80" width="50" height="70" rx="8" transform="rotate(0.5 441 115)" fill="#EEF4F7"/>
+          <rect x="472" y="80" width="50" height="70" rx="8" transform="rotate(-0.6 497 115)" fill="#EEF4F7"/>
+          <rect x="528" y="80" width="50" height="70" rx="8" transform="rotate(0.6 553 115)" fill="#EEF4F7"/>
+          <path d="M596 70 L596 168" stroke-width="3"/>
+          <rect x="614" y="80" width="50" height="70" rx="8" stroke-dasharray="5 4" transform="rotate(-0.5 639 115)" fill="#FFFFFF"/>
+          <rect x="670" y="80" width="50" height="70" rx="8" transform="rotate(0.5 695 115)" fill="#FF9900"/>
+          <rect x="726" y="80" width="50" height="70" rx="8" stroke-dasharray="5 4" transform="rotate(-0.6 751 115)" fill="#FFFFFF"/>
+          <rect x="782" y="80" width="50" height="70" rx="8" transform="rotate(0.6 807 115)" fill="#FF9900"/>
+        </g>
+
+        <text class="s5cV" x="49" y="102">1</text><text class="s5cT" x="49" y="122">v1.9.0</text><text class="s5cT" x="49" y="136">latest</text>
+        <text class="s5cV" x="105" y="102">2</text><text class="s5cT" x="105" y="122">main-</text><text class="s5cT" x="105" y="136">a41c</text>
+        <text class="s5cV" x="161" y="102">3</text><text class="s5cT" x="161" y="122">no tag</text>
+        <text class="s5cV" x="217" y="102">5</text><text class="s5cT" x="217" y="122">v1.8.2</text>
+        <text class="s5cV" x="273" y="102">8</text><text class="s5cT" x="273" y="122">main-</text><text class="s5cT" x="273" y="136">9f02</text>
+        <text class="s5cV" x="329" y="102">9</text><text class="s5cT" x="329" y="122">no tag</text>
+        <text class="s5cV" x="385" y="102">12</text><text class="s5cT" x="385" y="122">v1.8.1</text>
+        <text class="s5cV" x="441" y="102">15</text><text class="s5cT" x="441" y="122">main-</text><text class="s5cT" x="441" y="136">77be</text>
+        <text class="s5cV" x="497" y="102">20</text><text class="s5cT" x="497" y="122">no tag</text>
+        <text class="s5cV" x="553" y="102">24</text><text class="s5cT" x="553" y="122">v1.8.0</text>
+        <text class="s5cV" x="639" y="102">30</text><text class="s5cT" x="639" y="122">main-</text><text class="s5cT" x="639" y="136">52aa</text>
+        <text class="s5cV" x="695" y="102" style="fill:#16242E">41</text><text class="s5cT" x="695" y="122" style="fill:#16242E">v1.7.3</text>
+        <text class="s5cV" x="751" y="102">55</text><text class="s5cT" x="751" y="122">no tag</text>
+        <text class="s5cV" x="807" y="102" style="fill:#16242E">70</text><text class="s5cT" x="807" y="122" style="fill:#16242E">v1.7.2</text>
+
+        <text class="s5cE" x="639" y="172">expires</text>
+        <text class="s5cE" x="695" y="172">expires</text>
+        <text class="s5cE" x="751" y="172">expires</text>
+        <text class="s5cE" x="807" y="172">expires</text>
+        <text class="s5cR" x="695" y="190">release</text>
+        <text class="s5cR" x="807" y="190">release</text>
+        <text class="s5cS" x="24" y="176">Days since push on top. Kept: the ten youngest, whatever their tag.</text>
+
+        <text class="s5cN" x="24" y="224">tagStatus any, imageCountMoreThan 10: it counts every image and never asks which ones are releases.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - a count rule on every image keeps the ten youngest and expires the rest, two release images included</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>How a rule picks images<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>"A lifecycle policy contains one or more rules, and each rule defines an action for Amazon ECR." Four sentences from the docs explain how the rules interact:</p>
+        <ul>
+          <li>"All rules are evaluated at the same time, regardless of rule priority." Then "they are then applied based on rule priority".</li>
+          <li>"A lower rule priority number means higher priority."</li>
+          <li>"An image is expired or archived by exactly one or zero rules."</li>
+          <li>"Expiration is always ordered by pushed_at_time and always expires older images before newer ones."</li>
+        </ul>
+        <p>Each rule has the same shape:</p>
+        <table class="clean">
+          <tr><th>Field</th><th>What it does</th></tr>
+          <tr><td><code>rulePriority</code></td><td>A unique integer per rule; lower runs first. "A rule with a tagStatus value of any must have the highest value for rulePriority and be evaluated last."</td></tr>
+          <tr><td><code>description</code></td><td>Optional, for humans</td></tr>
+          <tr><td><code>tagStatus</code></td><td>"Acceptable options are tagged, untagged, or any." Tagged needs a tag list; untagged takes none.</td></tr>
+          <tr><td><code>tagPrefixList</code> or <code>tagPatternList</code></td><td>Which tags a tagged rule selects. "A lifecycle policy rule may specify either tagPatternList or tagPrefixList, but not both." AWS calls the pattern form best practice.</td></tr>
+          <tr><td><code>countType</code></td><td><code>imageCountMoreThan</code> (keep the youngest N) or <code>sinceImagePushed</code> (older than N, with <code>countUnit</code> days)</td></tr>
+          <tr><td><code>countNumber</code></td><td>The N. "Acceptable values are positive integers (0 is not an accepted value)."</td></tr>
+          <tr><td><code>action</code></td><td><code>expire</code> deletes the image</td></tr>
+        </table>
+        <p>Timing is not instant: "you should expect that images become expired within 24 hours after they meet the expiration criteria". The docs also describe a newer action: "The supported values are expire (to delete images) and transition (to move images to archive storage)." with two extra count types for pulled and transitioned images. Those exist; the widget in the build-along does not model them, and archive storage is not taught here.</p>
+        <div class="prompt-box good"><span class="label">AWS's documentation example · keep only one untagged image (read it, nothing to run)</span>{
+    "rules": [
+        {
+            "rulePriority": 1,
+            "description": "Keep only one untagged image, expire all others",
+            "selection": {
+                "tagStatus": "untagged",
+                "countType": "imageCountMoreThan",
+                "countNumber": 1
+            },
+            "action": {
+                "type": "expire"
+            }
+        }
+    ]
+}</div>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Pulling privately: two interface endpoints and one gateway<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Ironbark's data app runs in a private subnet (Constructed Ironbark Freight example). To pull without a route to the internet it needs endpoints, and the ECR docs promise exactly that: "You don't need an internet gateway, a NAT device, or a virtual private gateway." But an image pull is three calls, not one:</p>
+        <table class="clean">
+          <tr><th>Endpoint</th><th>Kind</th><th>What goes through it</th></tr>
+          <tr><td><code>com.amazonaws.region.ecr.api</code></td><td>Interface</td><td>"This endpoint is used for calls to the Amazon ECR API." The login token comes from here.</td></tr>
+          <tr><td><code>com.amazonaws.region.ecr.dkr</code></td><td>Interface</td><td>"Docker client commands such as push and pull use this endpoint." It needs private DNS turned on.</td></tr>
+          <tr><td><code>com.amazonaws.region.s3</code></td><td>Gateway</td><td>The layers themselves. Clients "must access Amazon ECR to get the image manifest and then Amazon S3 to download the actual image layers".</td></tr>
+        </table>
+        <p>An interface endpoint is a network interface with a private address inside your subnet; a gateway endpoint is a route-table entry (both from session 3). The endpoints' security group must accept port 443 from the private subnet.</p>
+        <p>Pulling also needs permission. The ECS task execution role example lists four actions under the heading "The following permissions are required when you need to pull container images from Amazon ECR private repositories.": <code>ecr:GetAuthorizationToken</code>, <code>ecr:BatchCheckLayerAvailability</code>, <code>ecr:GetDownloadUrlForLayer</code> and <code>ecr:BatchGetImage</code>. Writing the policy statement around them belongs in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">IAM policies as code</a>.</p>
+        <p>On the bench, foundation "5 · + ECR interface endpoints" costs $62.70 a month against $33.57 for "4 · + S3 gateway endpoint", both modelled from list price, US East (N. Virginia), read 2026-11-29: NAT gateway $0.045 an hour and $0.045 a GB; interface endpoint $0.01 an hour in each zone and $0.01 a GB; gateway endpoint no charge. The pricing pages draw these cells by script, so the numbers come from AWS's own price feed, and prices move. Rung 5 is the dearer one. What it buys is an image pull that no longer depends on the NAT path.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Preview before you apply<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>A lifecycle policy deletes images, and a deleted image cannot be pulled for a rollback. AWS offers a dry run: "You can use a lifecycle policy preview to see the impact of a lifecycle policy on an image repository before you apply it." It also says what to do with it: "It is considered best practice to do a preview before applying a lifecycle policy to a repository."</p>
+        <p>A preview answers the question the build-along widget answers for Ironbark: which images would go. Read the list for release tags before you apply anything. If one is on it, fix the rule, not the list.</p>
+        <p>Two more habits: write a <code>description</code> on every rule so the next person knows what it was for, and keep the policy next to the repository's other settings in version control, so a change to it is reviewed like any other change. How to manage it as code is covered in <a href="https://phoebefu6.github.io/learn-terraform-with-phoebe/">Learn Terraform</a>.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The sentence that explains most failed private pulls.</strong> A team adds the two ECR interface endpoints, removes the NAT gateway, and the pull still fails. The ECR documentation says why in one line: "The gateway endpoint is required because Amazon ECR uses Amazon S3 to store your image layers." The manifest arrives through ECR; the layers are in S3, and without the S3 gateway endpoint there is no private path to them.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Write a lifecycle policy that keeps the last 10 images</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">Ironbark's repository <code>ironbark/data-app</code> holds fourteen images (Constructed Ironbark Freight example): six releases, four branch builds and four untagged leftovers. Someone asked for "keep the last 10". You will write that policy, see what it really deletes, write a better one by tag, then break it on purpose. The widget is a teaching evaluator of the documented rule fields, not ECR itself; on a real repository the preview does this job.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 426" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The Three rules by tag policy as three sieves applied in priority order. Rule 1, untagged images older than 14 days, catches the untagged images at 20 and 55 days. Rule 2, tags starting main-, keep the last 2, catches main-77be and main-52aa. Rule 3, tags matching v*, keep the last 10, catches none. Kept: all six release images, main-a41c, main-9f02 and the untagged images at 3 and 9 days.">
+        <defs>
+          <filter id="s5dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="69" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s5dHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s5dAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s5dH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s5dL { font: 600 12px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s5dS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s5dA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s5dN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s5dA" x="20" y="34">14 IMAGES IN · EACH RULE TAKES ITS SHARE, IN PRIORITY ORDER</text>
+        <text class="s5dA" x="520" y="56">EXPIRES</text>
+
+        <g filter="url(#s5dSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="20" y="64" width="840" height="76" rx="12" transform="rotate(-0.2 440 102)" fill="#EEF4F7"/>
+          <path d="M60 144 L60 160" marker-end="url(#s5dAr)"/>
+          <rect x="20" y="162" width="840" height="76" rx="12" transform="rotate(0.2 440 200)" fill="#EEF4F7"/>
+          <path d="M60 242 L60 258" marker-end="url(#s5dAr)"/>
+          <rect x="20" y="260" width="840" height="76" rx="12" transform="rotate(-0.2 440 298)" fill="#EEF4F7"/>
+          <path d="M60 340 L60 356" marker-end="url(#s5dAr)"/>
+          <rect x="520" y="84" width="150" height="36" rx="8" transform="rotate(0.6 595 102)" fill="#FFFFFF"/>
+          <rect x="690" y="84" width="150" height="36" rx="8" transform="rotate(-0.6 765 102)" fill="#FFFFFF"/>
+          <rect x="520" y="182" width="150" height="36" rx="8" transform="rotate(-0.6 595 200)" fill="#FFFFFF"/>
+          <rect x="690" y="182" width="150" height="36" rx="8" transform="rotate(0.6 765 200)" fill="#FFFFFF"/>
+          <rect x="520" y="280" width="150" height="36" rx="8" stroke-dasharray="5 5" transform="rotate(0.6 595 298)" fill="#FFFFFF"/>
+          <rect x="20" y="358" width="840" height="36" rx="10" transform="rotate(0.1 440 376)" fill="#FF9900"/>
+        </g>
+
+        <text class="s5dH" x="40" y="92">Rule 1 · rulePriority 1</text>
+        <text class="s5dS" x="40" y="110">untagged, sinceImagePushed more than 14 days</text>
+        <text class="s5dS" x="40" y="126">sweeps up leftovers by age</text>
+        <text class="s5dL" x="595" y="106">untagged, 20 days</text>
+        <text class="s5dL" x="765" y="106">untagged, 55 days</text>
+
+        <text class="s5dH" x="40" y="190">Rule 2 · rulePriority 2</text>
+        <text class="s5dS" x="40" y="208">tagged, tagPrefixList main-, keep the last 2</text>
+        <text class="s5dS" x="40" y="224">branch builds: only the newest two stay</text>
+        <text class="s5dL" x="595" y="204">main-77be</text>
+        <text class="s5dL" x="765" y="204">main-52aa</text>
+
+        <text class="s5dH" x="40" y="288">Rule 3 · rulePriority 3</text>
+        <text class="s5dS" x="40" y="306">tagged, tagPatternList v*, keep the last 10</text>
+        <text class="s5dS" x="40" y="322">six release images, none over the count</text>
+        <text class="s5dL" x="595" y="302">none</text>
+
+        <text class="s5dH" x="36" y="381">Kept: all six release images, main-a41c, main-9f02, and the untagged images at 3 and 9 days</text>
+
+        <text class="s5dN" x="20" y="414">Every rule is evaluated at once, then applied by priority; an image is expired by one rule or none.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the same four-image cleanup as "keep 10", but every image it takes is one nobody will roll back to</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Read the repository.</strong> These are the fourteen images in <code>ironbark/data-app</code>, youngest first, with days since push. Before touching the widget, guess which four a "keep the last 10" rule would delete.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · ironbark/data-app, 14 images, youngest first (constructed)</span>DAYS AGO   TAGS
+   1       v1.9.0, latest
+   2       main-a41c
+   3       (untagged)
+   5       v1.8.2
+   8       main-9f02
+   9       (untagged)
+  12       v1.8.1
+  15       main-77be
+  20       (untagged)
+  24       v1.8.0
+  30       main-52aa
+  41       v1.7.3
+  55       (untagged)
+  70       v1.7.2</div>
+      </div>
+      <div class="step">
+        <p><strong>Press "Keep the last 10".</strong> The widget below loads that policy and evaluates it against the fourteen images. It expires 4 of 14 and keeps 10. Read which four: main-52aa, v1.7.3, one untagged image and v1.7.2. Two of the four are release images.</p>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="lifecycle" data-policy="keep10"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Write the keep-10 policy yourself.</strong> Clear the text box and type it from memory: one rule, any tag status, keep the ten youngest, expire the rest. Because its tagStatus is any, it must carry the highest rulePriority of all the rules in the policy; add a second rule with a higher number and the widget will reject it.</p>
+        <div class="prompt-box good"><span class="label">★ Step 3 · the keep-10 policy, as you type it (constructed)</span>{
+  "rules": [
+    {
+      "rulePriority": 1,
+      "description": "Keep the last 10 images, expire the rest",
+      "selection": {
+        "tagStatus": "any",
+        "countType": "imageCountMoreThan",
+        "countNumber": 10
+      },
+      "action": { "type": "expire" }
+    }
+  ]
+}</div>
+      </div>
+      <div class="step">
+        <p><strong>Press "Three rules by tag".</strong> It also expires 4 of 14, and keeps all six release images. Read which rule caught each: the untagged images at 20 and 55 days by rule 1, main-77be and main-52aa by rule 2, and nothing by rule 3. Same count as step 2; a very different four.</p>
+      </div>
+      <div class="step">
+        <p><strong>Break it on purpose.</strong> In the three-rule policy, change one <code>countNumber</code> to 0, and read what the widget prints. Put it back, then give two rules the same <code>rulePriority</code>, and read what the widget prints again. Both are mistakes the documented fields forbid, which is exactly why a preview, or a review, is worth the minute.</p>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="try" data-rungs="s3gw,ecr,tight" data-rung="s3gw" data-req="image-pull"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Now pull an image privately.</strong> This second widget walks a request hop by hop. With the request "Data app pulls its container image from ECR", start on "4 · + S3 gateway endpoint": it arrives, carried by NAT gateway + gateway endpoint (the ECR calls still cross the NAT gateway). Switch to "5 · + ECR interface endpoints": it arrives, carried by interface endpoint + gateway endpoint, with no NAT gateway in the path. Last, choose "Break · endpoint policy: lake buckets only": blocked at the endpoint policy, because the S3 endpoint now admits only the lake buckets and the layers live elsewhere in S3. Read the caller the widget prints each time.</p>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Select by tag first, count second.</strong> A count-based rule on tagStatus any does not know which images are releases; it only knows their age. Give releases their own tagged rule (or no rule at all), clean up branch builds and untagged leftovers with rules of their own, and keep any catch-all rule last, as AWS requires.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 6</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>Find the repository.</strong> Ask which ECR repository (or other registry) your platform's containers pull from, and whether its tags are mutable or immutable. If nobody knows, that is the finding.</li>
+      <li><strong>Check the scan.</strong> Is scan on push on for that repository, basic or enhanced? Then the harder half: who reads the findings, and how do they hear about them?</li>
+      <li><strong>Draft a lifecycle policy.</strong> Write one for that repository in the shape you used tonight, and list which images it would expire today. Mark any release image on the list.</li>
+      <li><strong>Trace the pull.</strong> Find out whether image pulls cross a NAT gateway, or go through ecr.api, ecr.dkr and an S3 gateway endpoint. Bring the answer to session 6.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 5 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">1 · Ironbark's deploy file says <code>ironbark/data-app:latest</code>. Why would a platform lead ask for a digest instead?</p>
+      <button class="qopt" type="button">A · Digests pull faster because they skip the login step</button>
+      <button class="qopt" type="button">B · Tags expire after 12 hours and digests do not</button>
+      <button class="qopt" type="button">C · On a mutable repository a tag can be moved to another image; a digest names exact content</button>
+      <button class="qopt" type="button">D · Scanning only works on images pulled by digest</button>
+      <p class="qwhy">Tags are mutable by default, so the next push can give latest to a different build. The digest is the sha256 of the manifest and can only ever name one image.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="3">
+      <p class="qtext">2 · A keep-10 rule on tagStatus any expired v1.7.3 and v1.7.2. Why?</p>
+      <button class="qopt" type="button">A · Release tags are always expired first</button>
+      <button class="qopt" type="button">B · The rule had the wrong rulePriority</button>
+      <button class="qopt" type="button">C · ECR deletes any image older than 30 days</button>
+      <button class="qopt" type="button">D · It counts every image and expires the oldest beyond ten; it cannot tell a release from a branch build</button>
+      <p class="qwhy">Count rules sort youngest to oldest and expire what is past the count. Only a rule that selects by tag knows which images are releases.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="1">
+      <p class="qtext">3 · Ironbark added the ecr.api and ecr.dkr interface endpoints. Why does a private pull still need the S3 gateway endpoint?</p>
+      <button class="qopt" type="button">A · The login token is issued by S3</button>
+      <button class="qopt" type="button">B · ECR stores image layers in S3, so the layers are downloaded from S3</button>
+      <button class="qopt" type="button">C · Interface endpoints only work in public subnets</button>
+      <button class="qopt" type="button">D · Scan findings are written to S3 before the pull</button>
+      <p class="qwhy">The manifest comes through ECR and the layers come from S3. Without a private path to S3, the pull cannot finish.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon ECR User Guide: registries, authentication, tags and immutability</span><span class="note">Default private registry and its URL, the regional 12-hour token, tags mutable by default, digests, ImageTagAlreadyExistsException and the four mutability values; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon ECR image scanning</span><span class="note">Basic (AWS native technology, OS) and enhanced (Amazon Inspector) scanning, frequencies, findings, EventBridge events, severity values; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon ECR lifecycle policies and preview</span><span class="note">Rule fields, evaluation and priority, 24-hour timing, AWS's example policy, preview as best practice; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon ECR VPC endpoints</span><span class="note">ecr.api, ecr.dkr and the S3 gateway endpoint for image layers; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon ECS task execution role</span><span class="note">The four pull actions, named only; policy syntax is taught in Learn AWS, IAM policies as code; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">Replication, pull-through cache, archive storage</span><span class="note">Not taught; the transition action and extra count types are named but not modelled by the widget</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; its repository, fourteen images, policies and bench costs are invented for teaching</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 5 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>Registry, repository, image</b><span>One private registry per account and region; many repositories inside it; each image has tags and one digest.</span></div>
+      <div class="cheat-item"><b>Tag vs digest</b><span>A tag is a movable label (mutable by default). A digest is the sha256 of the manifest and names exact content.</span></div>
+      <div class="cheat-item"><b>Immutable tags</b><span>A second push of an existing tag fails with ImageTagAlreadyExistsException; exclusion filters let a tag like latest still move.</span></div>
+      <div class="cheat-item"><b>Scan on push</b><span>Basic for OS packages, enhanced (Inspector) adds language packages. A finding counts only once the EventBridge event reaches a person.</span></div>
+      <div class="cheat-item"><b>Lifecycle rule order</b><span>All rules evaluated together, applied by priority (lower number first), one rule per image, oldest first; tagStatus any goes last.</span></div>
+      <div class="cheat-item"><b>Private pull</b><span>ecr.api + ecr.dkr interface endpoints + the S3 gateway endpoint, because the layers live in S3.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>Session 6 adds the last piece, signals: log groups, alarms that reach a person, and then the reachability bench across the whole foundation, where every request Ironbark's platform makes is walked hop by hop and the deciding hop is printed.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 5 of 6 · learn-aws-foundation-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="04-roles-trust-and-oidc.html">← Prev: Roles, trust and OIDC</a> &nbsp;·&nbsp; <a href="06-cloudwatch-and-the-reachability-bench.html">Next: CloudWatch and the reachability bench →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/awf-sample.js?v=1"></script>
+<script src="../assets/awf-live.js?v=2"></script>
+<script src="../assets/app.js?v=1"></script>
+</body>
+</html>

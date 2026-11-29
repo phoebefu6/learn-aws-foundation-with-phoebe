@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Session 1 of 6. The layer every AWS data platform stands on: network, identity, images and signals, one request walked hop by hop, and the foundation failures that look like data failures.">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="The layer everything stands on - learn aws foundation with phoebe">
+<meta property="og:description" content="Session 1 of 6. Four pieces under every data platform, and the one question they answer: can this request get there, which hop decides, and who is told when it breaks?">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/courses/01-the-layer-everything-stands-on.html">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The layer everything stands on - learn aws foundation with phoebe">
+<meta name="twitter:description" content="Session 1 of 6. Network, identity, images, signals: the layer a data platform stands on.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Session 1 · The layer everything stands on - learn aws foundation with phoebe</title>
+<link rel="stylesheet" href="../assets/style.css?v=2">
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="wrap">
+    <span class="crumb"><a href="../index.html">learn-aws-foundation-with-phoebe</a> / Session 1 of 6</span>
+    <button class="btn" id="toggle-all" type="button">Expand all</button>
+    <button class="btn primary" id="zoom-toggle" type="button">Projector zoom: off</button>
+  </div>
+</div>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn AWS Foundation for Data Platforms with Phoebe · Session 1 of 6</div>
+    <h1>The layer everything <span class="accent">stands on</span></h1>
+    <p class="sub">A data team meets AWS through the things it can see: a bucket, a job, a query, a dashboard. Underneath sits a layer that stores no data and transforms nothing, and yet decides whether any of it runs: a private network, a set of roles, a place for container images, and the logs and alarms that tell someone when a piece fails. Tonight we name the four pieces and walk one request through all of them.</p>
+    <div class="chip-row">
+      <span class="chip level">🟢 Foundations</span>
+      <span class="chip audience">Data leaders and analysts who use AWS but never designed the layer under it</span>
+      <span class="chip audience">Browser only, no AWS account needed</span>
+      <span class="chip time">45 min</span>
+    </div>
+    <div class="agenda">
+      <span class="a1" style="flex:1">0-3 · Welcome</span>
+      <span class="a2" style="flex:4">3-18 · The layer, one request, why you care</span>
+      <span class="a3" style="flex:5">18-40 · Build-along: ten parts on the map</span>
+      <span class="a4" style="flex:1">40-45 · Q&amp;A</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section" id="intro">
+    <div class="section-kicker">
+      <span class="klabel">Part 0</span>
+      <h2>Where we start</h2>
+    </div>
+    <p class="lede">One question runs through all six sessions: for any request (who, from where, to what), can it get there, which hop decides, and who is told when it breaks? We carry one running case the whole way, the Constructed Ironbark Freight example: a regional parcel carrier building a data platform on AWS, with an S3 lake, a nightly ingest job and a small containerised data app. The company, its account, its network and its traffic are invented. The AWS rules are real, read from the AWS documentation on 2026-11-29. Everything here runs in the page: there is no account to open and nothing to install.</p>
+
+    <div class="legend">
+      <span class="pill">🎫 Clear all three quiz questions to stamp your passport</span>
+      <span class="pill">Live = presented in the 45 minutes</span>
+      <span class="pill">Self-study = the full depth, after class</span>
+      <span class="pill">★ Build-along = do it yourself, in the page</span>
+    </div>
+
+    <div class="callout win">
+      <p><strong>★ What you walk out with tonight.</strong> Ironbark's foundation map: ten parts of the platform, each placed on the piece that owns it (network, identity, images or signals), and the order in which a request meets them. Sessions 2 to 5 build one piece each, and session 6 runs every request through the finished foundation and prints the hop that decided.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-1">
+    <div class="section-kicker">
+      <span class="klabel">Part 1 · covers what a foundation is and its four pieces</span>
+      <h2>Four pieces that hold no data</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Ask a data team what their platform is and they list what they touch: the lake, the jobs, the app. Ask what it stands on and the room goes quiet, because someone else built that part, or nobody did and it grew. The foundation is the shared layer under every workload: where things sit on the network, what identity they run as, where their code is stored, and what gets recorded when they run.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 330" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Top row, what the data team sees: an S3 lake, a nightly ingest job and a data app. Each stands on a bottom row of four pieces. Network: VPC, subnets, routes, endpoints. Identity: roles, trust policies, OIDC. Images: ECR repositories, tags, scans. Signals: logs, metrics, alarms. An orange ground line runs under the four pieces.">
+        <defs>
+          <filter id="s1aSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="11" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s1aHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s1aAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s1aH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s1aL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s1aS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s1aA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s1aN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s1aA" x="30" y="28">WHAT THE DATA TEAM SEES</text>
+
+        <g filter="url(#s1aSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="90" y="44" width="200" height="62" rx="10" transform="rotate(-0.5 190 75)" fill="url(#s1aHc)"/>
+          <rect x="340" y="44" width="200" height="62" rx="10" transform="rotate(0.4 440 75)" fill="#FFFFFF"/>
+          <rect x="590" y="44" width="200" height="62" rx="10" transform="rotate(-0.4 690 75)" fill="#FFFFFF"/>
+          <rect x="20" y="140" width="840" height="146" rx="14" transform="rotate(0.1 440 213)" fill="#FFFFFF"/>
+          <rect x="36" y="172" width="190" height="78" rx="10" transform="rotate(0.4 131 211)" fill="#EEF4F7"/>
+          <rect x="242" y="172" width="190" height="78" rx="10" transform="rotate(-0.4 337 211)" fill="#EEF4F7"/>
+          <rect x="448" y="172" width="190" height="78" rx="10" transform="rotate(0.3 543 211)" fill="#EEF4F7"/>
+          <rect x="654" y="172" width="190" height="78" rx="10" transform="rotate(-0.3 749 211)" fill="#EEF4F7"/>
+          <rect x="36" y="262" width="808" height="10" rx="5" fill="#FF9900"/>
+          <path d="M190 110 L190 134" marker-end="url(#s1aAr)"/>
+          <path d="M440 110 L440 134" marker-end="url(#s1aAr)"/>
+          <path d="M690 110 L690 134" marker-end="url(#s1aAr)"/>
+        </g>
+
+        <rect x="102" y="54" width="176" height="42" rx="6" fill="#FFFFFF"/>
+        <text class="s1aA" x="52" y="160">WHAT IT ALL STANDS ON</text>
+        <text class="s1aH" x="112" y="72">S3 lake</text>
+        <text class="s1aS" x="112" y="88">raw and curated buckets</text>
+        <text class="s1aH" x="356" y="72">Ingest job</text>
+        <text class="s1aS" x="356" y="88">reads scans, writes a table</text>
+        <text class="s1aH" x="606" y="72">Data app</text>
+        <text class="s1aS" x="606" y="88">a container that serves it</text>
+
+        <text class="s1aH" x="52" y="198">Network</text>
+        <text class="s1aS" x="52" y="216">VPC, subnets, routes,</text>
+        <text class="s1aS" x="52" y="232">endpoints</text>
+        <text class="s1aH" x="258" y="198">Identity</text>
+        <text class="s1aS" x="258" y="216">roles, trust policies,</text>
+        <text class="s1aS" x="258" y="232">OIDC for the pipeline</text>
+        <text class="s1aH" x="464" y="198">Images</text>
+        <text class="s1aS" x="464" y="216">ECR repositories, tags,</text>
+        <text class="s1aS" x="464" y="232">scans, lifecycle</text>
+        <text class="s1aH" x="670" y="198">Signals</text>
+        <text class="s1aS" x="670" y="216">logs, metrics, alarms</text>
+        <text class="s1aS" x="670" y="232">that reach a person</text>
+
+        <text class="s1aN" x="30" y="310">Nothing in the bottom row stores or transforms data. It decides whether the top row can run at all.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the lake, the job and the app are what a data team names; all three stand on the same four pieces</figcaption>
+    </figure>
+
+    <details class="card" open>
+      <summary><span class="mode live">Live</span>The four pieces, in plain words<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <table class="clean">
+          <tr><th>Piece</th><th>The question it answers</th><th>AWS words you will meet</th></tr>
+          <tr><td><strong>Network</strong></td><td>From where it sits, can this workload reach that service?</td><td>VPC (your own private network inside AWS), subnet, route table, security group, endpoint. Sessions 2 and 3</td></tr>
+          <tr><td><strong>Identity</strong></td><td>Who is asking, and are they allowed?</td><td>Role, trust policy, temporary credentials, OIDC. Session 4</td></tr>
+          <tr><td><strong>Images</strong></td><td>What code is running, and is it the code we meant?</td><td>ECR (the registry where container images are kept), tag, digest. Session 5</td></tr>
+          <tr><td><strong>Signals</strong></td><td>When a piece says no, who finds out, and how fast?</td><td>CloudWatch log group, metric, alarm. Session 6</td></tr>
+        </table>
+        <p>None of the four is a data service. That is the point: they are shared by every data service, so a decision made here once is inherited by every job that comes later.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Why "foundation" and not "infrastructure"<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Infrastructure is everything that is not your code. Foundation is the narrower set you build <em>once</em> and that every later workload assumes. A new Glue job does not get its own network; it lands in the subnets that exist. A new pipeline does not invent an identity scheme; it assumes the kind of role the platform already uses.</p>
+        <p>That makes foundation decisions unusually sticky. Changing the address range of a network with forty workloads in it is a migration. Getting it roughly right for a five-person team takes six sessions.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>One network or many accounts: an open question<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>AWS's own guidance leans one way. Its whitepaper on organizing an AWS environment says using multiple accounts "can help you optimize across most of the AWS Well-Architected Framework pillars", and the security guidance calls account-level separation "strongly recommended, as it provides a strong isolation boundary for security, billing, and access" (that second page now carries a banner marking it as historical reference).</p>
+        <p>Small teams often push back: every extra account is more roles, more networks and more places to look when something breaks. No official page read for these sessions says how many accounts or networks a five-person data team should run. Ironbark starts with one account and one VPC so the pieces are visible; sharing data across accounts is its own topic, elsewhere in the series.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>The error that names the missing piece.</strong> AWS Glue's troubleshooting guide has a heading that reads "Error: Could not find S3 endpoint or NAT gateway for subnetId in VPC". Nothing is wrong with the job's code or the data. The job was placed in a subnet with no path to S3, and the fix the guide gives is a network one: "Check that you have an Amazon S3 VPC endpoint set up, which is required with AWS Glue." A data failure on the surface, a foundation failure underneath.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-2">
+    <div class="section-kicker">
+      <span class="klabel">Part 2 · covers one request walked hop by hop</span>
+      <h2>One request, and every hop that can say no</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">Take the simplest thing Ironbark's platform does every night: the ingest job reads one file from the raw bucket (Constructed Ironbark Freight example). From the job's point of view that is one line of code. From the foundation's point of view it is a chain of checks, each owned by a different piece, and the request arrives only if every one of them says yes.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 296" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A chain of nine boxes from left to right: ingest job, security group, route table, gateway or NAT or endpoint, endpoint policy, trust policy, boundary, permission policy, S3 bucket. The four after the job are grouped as network, can it get there. The next three are grouped as identity, is it allowed. A band under the chain reads signals: every hop can say no, logs and alarms decide whether anyone hears it.">
+        <defs>
+          <filter id="s1bSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="23" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <pattern id="s1bHc" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(-38)"><line x1="0" y1="0" x2="0" y2="7" stroke="#5B798C" stroke-width="1" opacity=".5"/></pattern>
+          <marker id="s1bAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s1bL { font: 600 11px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s1bS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s1bA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s1bN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s1bA" x="112" y="56">NETWORK · can it get there?</text>
+        <text class="s1bA" x="496" y="56">IDENTITY · is it allowed?</text>
+
+        <g filter="url(#s1bSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M112 68 L480 68"/>
+          <path d="M496 68 L768 68"/>
+          <rect x="16" y="92" width="80" height="84" rx="10" transform="rotate(-0.6 56 134)" fill="#FFFFFF"/>
+          <rect x="112" y="92" width="80" height="84" rx="10" transform="rotate(0.5 152 134)" fill="#EEF4F7"/>
+          <rect x="208" y="92" width="80" height="84" rx="10" transform="rotate(-0.5 248 134)" fill="#EEF4F7"/>
+          <rect x="304" y="92" width="80" height="84" rx="10" transform="rotate(0.4 344 134)" fill="#EEF4F7"/>
+          <rect x="400" y="92" width="80" height="84" rx="10" transform="rotate(-0.4 440 134)" fill="#EEF4F7"/>
+          <rect x="496" y="92" width="80" height="84" rx="10" transform="rotate(0.5 536 134)" fill="#EEF4F7"/>
+          <rect x="592" y="92" width="80" height="84" rx="10" transform="rotate(-0.5 632 134)" fill="#EEF4F7"/>
+          <rect x="688" y="92" width="80" height="84" rx="10" transform="rotate(0.4 728 134)" fill="#EEF4F7"/>
+          <rect x="784" y="92" width="80" height="84" rx="10" transform="rotate(-0.4 824 134)" fill="#FF9900"/>
+          <path d="M98 134 L108 134" marker-end="url(#s1bAr)"/>
+          <path d="M194 134 L204 134" marker-end="url(#s1bAr)"/>
+          <path d="M290 134 L300 134" marker-end="url(#s1bAr)"/>
+          <path d="M386 134 L396 134" marker-end="url(#s1bAr)"/>
+          <path d="M482 134 L492 134" marker-end="url(#s1bAr)"/>
+          <path d="M578 134 L588 134" marker-end="url(#s1bAr)"/>
+          <path d="M674 134 L684 134" marker-end="url(#s1bAr)"/>
+          <path d="M770 134 L780 134" marker-end="url(#s1bAr)"/>
+          <rect x="112" y="204" width="656" height="38" rx="8" transform="rotate(0.1 440 223)" fill="url(#s1bHc)"/>
+        </g>
+
+        <text class="s1bL" x="56" y="130">Ingest</text>
+        <text class="s1bL" x="56" y="146">job</text>
+        <text class="s1bL" x="152" y="130">Security</text>
+        <text class="s1bL" x="152" y="146">group</text>
+        <text class="s1bL" x="248" y="130">Route</text>
+        <text class="s1bL" x="248" y="146">table</text>
+        <text class="s1bL" x="344" y="122">Gateway,</text>
+        <text class="s1bL" x="344" y="138">NAT or</text>
+        <text class="s1bL" x="344" y="154">endpoint</text>
+        <text class="s1bL" x="440" y="130">Endpoint</text>
+        <text class="s1bL" x="440" y="146">policy</text>
+        <text class="s1bL" x="536" y="130">Trust</text>
+        <text class="s1bL" x="536" y="146">policy</text>
+        <text class="s1bL" x="632" y="138">Boundary</text>
+        <text class="s1bL" x="728" y="130">Permission</text>
+        <text class="s1bL" x="728" y="146">policy</text>
+        <text class="s1bL" x="824" y="130">S3</text>
+        <text class="s1bL" x="824" y="146">bucket</text>
+
+        <text class="s1bA" x="16" y="216">IMAGES ·</text>
+        <text class="s1bS" x="16" y="232">what runs</text>
+        <rect x="150" y="211" width="580" height="24" rx="6" fill="#FFFFFF"/>
+        <text class="s1bS" x="164" y="227" style="fill:#16242E">SIGNALS · every hop can say no; logs and alarms decide whether anyone hears it</text>
+
+        <text class="s1bN" x="16" y="274">The request arrives only if every box says yes. The first box that says no is the hop that decided.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - one read from a bucket passes seven checks owned by two pieces, and a third piece decides whether a refusal is ever noticed</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The network half: can it get there?<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Four checks happen before any permission is looked at.</p>
+        <table class="clean">
+          <tr><th>Hop</th><th>What it decides</th></tr>
+          <tr><td>Security group</td><td>A firewall on the workload itself. Is this workload allowed to send traffic out on this port to that address?</td></tr>
+          <tr><td>Route table</td><td>A list of "traffic for these addresses goes there". Is there any entry that matches the destination? AWS uses "the most specific route that matches the traffic (longest prefix match)".</td></tr>
+          <tr><td>Gateway, NAT or endpoint</td><td>Where the matching route points: out to the internet, through a NAT gateway, or to a private endpoint for one service</td></tr>
+          <tr><td>Endpoint policy</td><td>If the call went through an endpoint, a policy on the endpoint can still refuse it</td></tr>
+        </table>
+        <p>If the route table has no matching entry, nothing later in the chain is ever asked. That is why a network refusal usually looks like a timeout and an identity refusal looks like a clear "access denied".</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>The identity half: is it allowed?<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>Once the call reaches the service, three more checks apply.</p>
+        <table class="clean">
+          <tr><th>Hop</th><th>What it decides</th></tr>
+          <tr><td>Trust policy</td><td>May this caller become this role at all? AWS describes a role's trust policy as specifying "who can assume the role".</td></tr>
+          <tr><td>Permissions boundary</td><td>An optional ceiling on the role. AWS: it sets "the maximum permissions that an identity-based policy can grant".</td></tr>
+          <tr><td>Permission policy</td><td>Does the role allow this action on this resource? One rule overrides the rest: "An explicit deny overrides an explicit allow."</td></tr>
+        </table>
+        <p>How to write the statements inside a permission policy is taught elsewhere, in <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">IAM policies as code</a>. Here the policy is one hop in a longer chain, and the question is which hop decided.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>Why the order matters when something breaks<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>People debug in the order they understand, and most data people understand permissions before networks. So a job that cannot reach S3 gets its role widened, then widened again, and still times out, because the role was never the hop that said no.</p>
+        <p>Reading the chain left to right gives a better habit: first ask whether the call left the subnet, then whether the service accepted the caller, and only then what the policy says. Session 6 turns that habit into a bench that prints the deciding hop for every request.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>AWS states the default plainly.</strong> The policy evaluation guide opens from refusal, not permission: "By default, all requests are implicitly denied with the exception of the AWS account root user, which has full access." A new private network behaves the same way: AWS's route table guide notes that for a new VPC "the main route table contains only a local route". Both halves of the chain start closed, and a foundation is the set of deliberate openings.</p>
+    </div>
+  </section>
+
+  <section class="section" id="part-3">
+    <div class="section-kicker">
+      <span class="klabel">Part 3 · covers why a data team should care</span>
+      <h2>Foundation failures that look like data failures</h2>
+      <span class="tag concept">5 min live</span>
+    </div>
+    <p class="lede">A data leader rarely opens a network diagram. What arrives instead is a symptom: a job that failed, a dashboard that is stale, an app that will not start. Each of the four pieces has a typical way of failing, and each one first shows up as somebody's data problem.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Four symptoms on the left, each with an arrow to the piece that owns it on the right. Glue cannot find an S3 endpoint or NAT gateway: network. Access denied on a bucket the job read yesterday: identity. The app will not start because the image pull timed out: images and network. The job failed at 2 in the morning and nobody knew until 9: signals, filled orange.">
+        <defs>
+          <filter id="s1cSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="37" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+          <marker id="s1cAr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#16242E" stroke-width="1.6" stroke-linecap="round"/></marker>
+        </defs>
+        <style>
+          .s1cH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s1cL { font: 600 12px Inter, sans-serif; fill: #16242E; }
+          .s1cS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s1cA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s1cN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s1cA" x="30" y="28">WHAT THE DATA TEAM SEES</text>
+        <text class="s1cA" x="560" y="28">THE PIECE THAT OWNS IT</text>
+
+        <g filter="url(#s1cSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="30" y="42" width="440" height="48" rx="10" transform="rotate(-0.3 250 66)" fill="#FFFFFF"/>
+          <rect x="30" y="102" width="440" height="48" rx="10" transform="rotate(0.3 250 126)" fill="#FFFFFF"/>
+          <rect x="30" y="162" width="440" height="48" rx="10" transform="rotate(-0.2 250 186)" fill="#FFFFFF"/>
+          <rect x="30" y="222" width="440" height="48" rx="10" transform="rotate(0.2 250 246)" fill="#FFFFFF"/>
+          <rect x="560" y="42" width="290" height="48" rx="10" transform="rotate(0.4 705 66)" fill="#EEF4F7"/>
+          <rect x="560" y="102" width="290" height="48" rx="10" transform="rotate(-0.4 705 126)" fill="#EEF4F7"/>
+          <rect x="560" y="162" width="290" height="48" rx="10" transform="rotate(0.3 705 186)" fill="#EEF4F7"/>
+          <rect x="560" y="222" width="290" height="48" rx="10" transform="rotate(-0.3 705 246)" fill="#FF9900"/>
+          <path d="M476 66 L554 66" marker-end="url(#s1cAr)"/>
+          <path d="M476 126 L554 126" marker-end="url(#s1cAr)"/>
+          <path d="M476 186 L554 186" marker-end="url(#s1cAr)"/>
+          <path d="M476 246 L554 246" marker-end="url(#s1cAr)"/>
+        </g>
+
+        <text class="s1cL" x="46" y="62">"Could not find S3 endpoint or NAT gateway"</text>
+        <text class="s1cS" x="46" y="79">the ingest job never starts reading</text>
+        <text class="s1cL" x="46" y="122">"Access denied" on a bucket it read yesterday</text>
+        <text class="s1cS" x="46" y="139">same job, same code, a different answer</text>
+        <text class="s1cL" x="46" y="182">The app will not start: image pull timed out</text>
+        <text class="s1cS" x="46" y="199">the container never gets its code</text>
+        <text class="s1cL" x="46" y="242">The job failed at 02:00; nobody knew until 09:00</text>
+        <text class="s1cS" x="46" y="259">the dashboard showed yesterday's numbers</text>
+
+        <text class="s1cH" x="576" y="62">Network</text>
+        <text class="s1cS" x="576" y="79">no route out of the private subnet</text>
+        <text class="s1cH" x="576" y="122">Identity</text>
+        <text class="s1cS" x="576" y="139">the role or its trust policy changed</text>
+        <text class="s1cH" x="576" y="182">Images, then network</text>
+        <text class="s1cS" x="576" y="199">registry unreachable, or the tag is gone</text>
+        <text class="s1cH" x="576" y="242">Signals</text>
+        <text class="s1cS" x="576" y="259" style="fill:#16242E">no alarm, or one that tells no one</text>
+
+        <text class="s1cN" x="30" y="298">The first symptom is a documented AWS Glue error. The other three are constructed for Ironbark.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - the fourth row is the expensive one: the other three failures are loud, a missing signal is silent</figcaption>
+    </figure>
+
+    <details class="card">
+      <summary><span class="mode live">Live</span>Three reasons a data leader should care<span class="mini">3 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p><strong>Time to diagnose.</strong> A team that can name the hop finds the fault in minutes. A team that cannot will change the job, then the role, then the data, in that order.</p>
+        <p><strong>Exposure.</strong> The quickest way to make everything work is to put it in a public subnet with a stored access key. It does work. AWS's own best-practice page says where possible to rely "on temporary credentials instead of creating long-term credentials such as access keys", and session 6 counts exactly what the quick way leaves open.</p>
+        <p><strong>Cost that nobody chose.</strong> AWS states that with a NAT gateway "you are charged for each hour that your NAT gateway is available and each gigabyte of data that it processes". A lake that reads hundreds of gigabytes through one is paying a network bill for a data habit. Session 3 prices it.</p>
+      </div>
+    </details>
+
+    <details class="card">
+      <summary><span class="mode self">Self-study</span>What a data lead actually has to decide<span class="mini">2 min</span><span class="caret">▶</span></summary>
+      <div class="body">
+        <p>You do not need to configure any of this yourself. You do need to be able to ask five questions of whoever does, and understand the answers:</p>
+        <ol>
+          <li>Do our jobs run in private subnets, and how do they reach S3?</li>
+          <li>What does that path cost at our monthly volume?</li>
+          <li>Does anything use an access key that never expires?</li>
+          <li>Who can push a new image, and can a tag be overwritten?</li>
+          <li>When the nightly job fails, who is told, and by what?</li>
+        </ol>
+        <p>Each question maps to one of the next five sessions.</p>
+      </div>
+    </details>
+
+    <div class="callout example">
+      <span class="ex-pill">Real world</span>
+      <p><strong>A log nobody set to expire.</strong> CloudWatch's documentation states the default for log data: "By default, log data is stored in CloudWatch Logs indefinitely." Nothing breaks when a team leaves that default alone; the logs are simply kept, and paid for, with no end date. It is a small example of the pattern in this part: a foundation default that nobody chose becomes somebody's line on a bill.</p>
+    </div>
+  </section>
+
+  <section class="section" id="demo-1">
+    <div class="section-kicker">
+      <span class="klabel">Build-along</span>
+      <h2>Place ten parts on Ironbark's map</h2>
+      <span class="tag demo">★ 22 min · everyone builds</span>
+    </div>
+    <p class="lede">Ironbark's platform team (Constructed Ironbark Freight example) wrote down ten things their platform needs before the first job can run. They are listed in the order someone thought of them, which is no order at all. You will sort each onto the piece that owns it, then read the finished map as the plan for sessions 2 to 6.</p>
+
+    <figure class="zoomable">
+      <svg viewBox="0 0 880 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ten numbered parts in a row at the top, unsorted. Below, four empty bins: network with three slots, identity with three slots, images with two slots and signals with two slots.">
+        <defs>
+          <filter id="s1dSk" x="-3%" y="-3%" width="106%" height="106%"><feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="41" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G"/></filter>
+        </defs>
+        <style>
+          .s1dH { font: 800 12px Inter, sans-serif; fill: #16242E; }
+          .s1dL { font: 800 12px Inter, sans-serif; fill: #16242E; text-anchor: middle; }
+          .s1dS { font: 400 11px Inter, sans-serif; fill: #4D5E69; }
+          .s1dA { font: 700 11px Inter, sans-serif; fill: #4A6E84; }
+          .s1dN { font: 400 12px Inter, sans-serif; fill: #4D5E69; }
+        </style>
+
+        <text class="s1dA" x="30" y="28">TEN PARTS, IN THE ORDER SOMEONE THOUGHT OF THEM</text>
+        <text class="s1dA" x="30" y="122">FOUR PIECES, WAITING</text>
+
+        <g filter="url(#s1dSk)" fill="none" stroke="#16242E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="66" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="149" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="232" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="315" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="398" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="481" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="564" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="647" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="730" cy="66" r="18" fill="#FF9900"/>
+          <circle cx="813" cy="66" r="18" fill="#FF9900"/>
+          <rect x="30" y="136" width="190" height="112" rx="10" transform="rotate(-0.4 125 192)" fill="#EEF4F7"/>
+          <rect x="240" y="136" width="190" height="112" rx="10" transform="rotate(0.4 335 192)" fill="#EEF4F7"/>
+          <rect x="450" y="136" width="190" height="112" rx="10" transform="rotate(-0.3 545 192)" fill="#EEF4F7"/>
+          <rect x="660" y="136" width="190" height="112" rx="10" transform="rotate(0.3 755 192)" fill="#EEF4F7"/>
+          <g stroke-dasharray="5 5" fill="#FFFFFF">
+            <circle cx="72" cy="214" r="16"/><circle cx="125" cy="214" r="16"/><circle cx="178" cy="214" r="16"/>
+            <circle cx="282" cy="214" r="16"/><circle cx="335" cy="214" r="16"/><circle cx="388" cy="214" r="16"/>
+            <circle cx="518" cy="214" r="16"/><circle cx="572" cy="214" r="16"/>
+            <circle cx="728" cy="214" r="16"/><circle cx="782" cy="214" r="16"/>
+          </g>
+        </g>
+
+        <text class="s1dL" x="66" y="70">1</text>
+        <text class="s1dL" x="149" y="70">2</text>
+        <text class="s1dL" x="232" y="70">3</text>
+        <text class="s1dL" x="315" y="70">4</text>
+        <text class="s1dL" x="398" y="70">5</text>
+        <text class="s1dL" x="481" y="70">6</text>
+        <text class="s1dL" x="564" y="70">7</text>
+        <text class="s1dL" x="647" y="70">8</text>
+        <text class="s1dL" x="730" y="70">9</text>
+        <text class="s1dL" x="813" y="70">10</text>
+
+        <text class="s1dH" x="46" y="162">Network</text>
+        <text class="s1dS" x="46" y="180">three parts land here</text>
+        <text class="s1dH" x="256" y="162">Identity</text>
+        <text class="s1dS" x="256" y="180">three parts land here</text>
+        <text class="s1dH" x="466" y="162">Images</text>
+        <text class="s1dS" x="466" y="180">two parts land here</text>
+        <text class="s1dH" x="676" y="162">Signals</text>
+        <text class="s1dS" x="676" y="180">two parts land here</text>
+
+        <text class="s1dN" x="30" y="278">Sort by the question each part answers: can it get there, is it allowed, what runs, who is told.</text>
+      </svg>
+      <figcaption>🔍 Click to zoom - ten parts and four bins; the sorted map is the plan for the next five sessions</figcaption>
+    </figure>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Read the unsorted list.</strong> This is what Ironbark's platform team wrote on the whiteboard. Before you click anything, say out loud which question each line answers: can it get there, is it allowed, what runs, or who is told.</p>
+        <div class="prompt-box good"><span class="label">★ Step 1 · Ironbark's whiteboard, unsorted (constructed)</span> 1  Private subnet for the Glue job
+ 2  Route table entry to the S3 gateway endpoint
+ 3  Security group on the data app
+ 4  Role the Glue job runs as
+ 5  Trust policy that names gitlab.com
+ 6  Permissions boundary on the deploy role
+ 7  Repository ironbark/data-app
+ 8  Lifecycle policy that keeps 10 images
+ 9  Log group /ironbark/data-app, 30 day retention
+10  Alarm on failed ingest runs, sent to the on-call topic</div>
+      </div>
+      <div class="step">
+        <p><strong>Place all ten.</strong> For each part, choose the piece that owns it. The count under the list is computed as you go; a wrong placement tells you which piece it belongs to, so use the misses to learn the vocabulary.</p>
+      </div>
+    </div>
+
+    <div class="awf-bench" data-mode="place"></div>
+
+    <div class="steps">
+      <div class="step">
+        <p><strong>Check the two that people miss.</strong> Part 5, the trust policy that names gitlab.com, feels like a pipeline setting. It is identity: it decides who may become a role. Part 3, the security group, feels like a permission. It is network: it decides which traffic may flow, and never asks who is calling.</p>
+      </div>
+      <div class="step">
+        <p><strong>Read the map as a plan.</strong> Once all ten are placed, write the sorted version down. It is the table of contents for the next five sessions.</p>
+        <div class="prompt-box good"><span class="label">★ Step 4 · Ironbark's foundation map (constructed)</span>NETWORK    private subnet · route to the S3 gateway endpoint · security group     sessions 2, 3
+IDENTITY   job role · trust policy naming gitlab.com · permissions boundary       session 4
+IMAGES     repository ironbark/data-app · lifecycle policy (keep 10)              session 5
+SIGNALS    log group, 30 day retention · alarm to the on-call topic               session 6</div>
+      </div>
+      <div class="step">
+        <p><strong>Walk one request across your map.</strong> Take "the ingest job reads a file from the raw bucket" and point at each part it touches, in the order of the chain in Part 2: the subnet and its security group, the route to the endpoint, then the job's role. Notice it never touches images, and only touches signals if something records it.</p>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <p><strong>Keep the map on one page.</strong> A foundation that fits on one page can be explained to a new joiner in ten minutes and checked by a manager in five. When a part does not fit any of the four pieces, that is worth a conversation: it is usually a data service that wandered into the foundation, or a foundation decision hiding inside a job.</p>
+    </div>
+  </section>
+
+  <section class="section" id="exercise">
+    <div class="section-kicker">
+      <span class="klabel">Homework</span>
+      <h2>Before session 2</h2>
+      <span class="tag exercise">30 min</span>
+    </div>
+    <ol>
+      <li><strong>List ten parts of a platform you depend on.</strong> Any platform at work will do. If you cannot name ten, write down who could: that is a finding too.</li>
+      <li><strong>Sort them onto the four pieces.</strong> Network, identity, images, signals. Mark any that fit nowhere.</li>
+      <li><strong>Pick one nightly job and write its chain.</strong> Where does it run, what identity does it use, where is its code kept, who hears when it fails? One line each; "I do not know" is an allowed answer.</li>
+      <li><strong>Find one stored key.</strong> Ask whether anything in that platform still uses an access key that never expires. Bring the answer, or the name of the person who would know, to session 4.</li>
+    </ol>
+  </section>
+
+  <section class="section" id="quiz">
+    <div class="section-kicker">
+      <span class="klabel">Check yourself</span>
+      <h2>Three questions</h2>
+    </div>
+    <p>Clear all three and session 1 gets stamped in your passport.</p>
+
+    <div class="quiz-q" data-answer="1">
+      <p class="qtext">1 · Ironbark's ingest job times out reaching S3, and someone widens its role to allow every S3 action. It still times out. Why?</p>
+      <button class="qopt" type="button">A · The role change needs an hour to take effect</button>
+      <button class="qopt" type="button">B · The network hops come first; if the route table has no matching entry, the permission policy is never asked</button>
+      <button class="qopt" type="button">C · S3 ignores roles and only reads access keys</button>
+      <button class="qopt" type="button">D · A timeout always means the bucket is empty</button>
+      <p class="qwhy">The chain runs network first, identity second. A call that never leaves the subnet cannot be rescued by any permission.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="2">
+      <p class="qtext">2 · Which of these belongs to the identity piece?</p>
+      <button class="qopt" type="button">A · The security group on the data app</button>
+      <button class="qopt" type="button">B · The route table entry to the S3 gateway endpoint</button>
+      <button class="qopt" type="button">C · The trust policy that names gitlab.com</button>
+      <button class="qopt" type="button">D · The lifecycle policy that keeps 10 images</button>
+      <p class="qwhy">A trust policy decides who may assume a role. A security group and a route table decide where traffic may flow; a lifecycle policy belongs to images.</p>
+    </div>
+
+    <div class="quiz-q" data-answer="0">
+      <p class="qtext">3 · The nightly job failed at 02:00 and the team found out at 09:00 from a stale dashboard. Which piece failed?</p>
+      <button class="qopt" type="button">A · Signals: the failure was recorded nowhere that reaches a person</button>
+      <button class="qopt" type="button">B · Network: the job was in the wrong subnet</button>
+      <button class="qopt" type="button">C · Images: the tag was overwritten</button>
+      <button class="qopt" type="button">D · None: finding out in the morning is normal</button>
+      <p class="qwhy">Whatever broke the job, the seven-hour gap is a signals failure. An alarm that reaches a person is part of the foundation, not an extra.</p>
+    </div>
+
+    <p class="quiz-score"></p>
+  </section>
+
+  <section class="section" id="official">
+    <div class="section-kicker">
+      <span class="klabel">Sources covered</span>
+      <h2>What this session teaches, and where it came from</h2>
+    </div>
+    <div class="covered">
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Amazon VPC User Guide</span><span class="note">Subnet route tables (main route table holds only a local route; longest prefix match); NAT gateway pricing shape; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">IAM User Guide</span><span class="note">Roles and trust policies, policy evaluation logic (implicit deny by default, explicit deny wins), permissions boundaries, best practices on temporary credentials; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">AWS Glue troubleshooting guide</span><span class="note">The "Could not find S3 endpoint or NAT gateway" error and its fix; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">CloudWatch Logs user guide</span><span class="note">Default retention: log data kept indefinitely; read at source 2026-11-29</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">One VPC or many accounts</span><span class="note">AWS's multi-account whitepaper and security guidance quoted; no official answer for a small team was found, taught as an open question</span></div>
+      <div class="covered-row"><span class="status pill light">◐</span><span class="name">IAM policy syntax</span><span class="note">Named for the chain only; taught in Learn AWS, IAM policies as code</span></div>
+      <div class="covered-row"><span class="status pill solid">✓</span><span class="name">Ironbark Freight</span><span class="note">Constructed example; its platform, its ten parts and three of the four symptoms are invented for teaching</span></div>
+    </div>
+    <p class="mono" style="margin-top:14px">Every fact on this page, and its verification tier, is recorded in the course's source map.</p>
+  </section>
+
+  <section class="cheat" id="cheatsheet">
+    <h3>Session 1 cheat sheet <span>· pin this</span></h3>
+    <div class="grid-2">
+      <div class="cheat-item"><b>Foundation</b><span>The shared layer every workload assumes: built once, inherited by every job that comes later.</span></div>
+      <div class="cheat-item"><b>Four pieces</b><span>Network (can it get there), identity (is it allowed), images (what runs), signals (who is told).</span></div>
+      <div class="cheat-item"><b>The chain</b><span>Security group, route table, gateway or NAT or endpoint, endpoint policy, trust policy, boundary, permission policy.</span></div>
+      <div class="cheat-item"><b>Order of debugging</b><span>Did the call leave the subnet? Did the service accept the caller? Only then: what does the policy say?</span></div>
+      <div class="cheat-item"><b>Both halves start closed</b><span>A new route table holds only the local route; every request is implicitly denied until something allows it.</span></div>
+      <div class="cheat-item"><b>The silent one</b><span>Network, identity and image failures are loud. A missing alarm is silent until a person notices the data.</span></div>
+    </div>
+  </section>
+
+  <div class="callout next">
+    <span class="nx-pill">Next session</span>
+    <p>The network piece starts with addresses. Session 2 carves Ironbark's 10.0.0.0/16 into public and private subnets across two Availability Zones, shows that "private" is a statement about a route table, and puts the ingest job somewhere the internet cannot reach.</p>
+  </div>
+
+  <footer class="pagefoot">
+    <span>Session 1 of 6 · learn-aws-foundation-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span><a href="../index.html">← Course home</a> &nbsp;·&nbsp; <a href="02-a-vpc-with-private-subnets.html">Next: A VPC with private subnets →</a></span>
+  </footer>
+
+</main>
+
+<script src="../assets/awf-sample.js?v=1"></script>
+<script src="../assets/awf-live.js?v=2"></script>
+<script src="../assets/app.js?v=1"></script>
+</body>
+</html>

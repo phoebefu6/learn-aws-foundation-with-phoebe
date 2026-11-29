@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- social:start -->
+<meta name="description" content="Six sessions on the layer every AWS data platform stands on: a VPC with private subnets, endpoints instead of the internet, roles with trust and OIDC, ECR for images, CloudWatch logs and alarms, and a reachability bench in your browser. Free, by Phoebe Fu.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Learn with Phoebe">
+<meta property="og:title" content="Learn AWS Foundation for Data Platforms with Phoebe">
+<meta property="og:description" content="For any request: can it get there, which hop decides, and who is told when it breaks? Network, identity, images and signals for data teams.">
+<meta property="og:url" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/">
+<meta property="og:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Learn AWS Foundation for Data Platforms with Phoebe">
+<meta name="twitter:description" content="A reachability bench in your browser: nine requests, six foundations, one trap, two breaks, and the hop that decided each one.">
+<meta name="twitter:image" content="https://phoebefu6.github.io/learn-aws-foundation-with-phoebe/assets/og-cover.png">
+<!-- social:end -->
+<title>Learn AWS Foundation for Data Platforms with Phoebe</title>
+<link rel="stylesheet" href="assets/style.css?v=2">
+<style>
+
+  .stats-row { display: flex; gap: 2.4rem; margin-top: 1.5rem; flex-wrap: wrap; }
+  .stat b { display: block; font-size: 2.1rem; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: .72rem; opacity: 1; text-transform: uppercase; letter-spacing: .09em; font-weight: 600; }
+
+  .course-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+  .course-card {
+    border: 1px solid var(--hairline);
+    border-top: 4px solid var(--diff, var(--indigo));
+    border-radius: var(--radius);
+    padding: 1.2rem 1.3rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    text-decoration: none;
+    color: var(--ink);
+    background: #fff;
+    transition: box-shadow .15s ease, border-color .15s ease, transform .15s ease;
+    position: relative;
+  }
+  .course-card:hover { border-color: var(--indigo-soft); border-top-color: var(--diff, var(--indigo)); box-shadow: 0 8px 28px rgba(var(--shadow-rgb),.16); transform: translateY(-3px); }
+  .course-card .cicon { font-size: 1.7rem; line-height: 1; }
+  .course-card .cnum { font-size: .72rem; font-weight: 700; color: var(--indigo); text-transform: uppercase; letter-spacing: .1em; }
+  .course-card h3 { font-size: 1.05rem; font-weight: 800; line-height: 1.3; }
+  .course-card p { font-size: .85rem; color: var(--muted); flex: 1; }
+  .course-card .meta { display: flex; gap: .4rem; flex-wrap: wrap; }
+
+  .diff-legend { display: flex; gap: 1rem; margin-top: 1.6rem; font-size: .74rem; color: var(--muted); font-weight: 600; flex-wrap: wrap; }
+  .diff-legend i { display: inline-block; width: .85rem; height: .35rem; border-radius: 999px; margin-right: .35rem; vertical-align: middle; }
+
+  .paths { margin-top: 2.6rem; }
+  .paths h2 { font-size: 1.3rem; font-weight: 800; margin-bottom: .3rem; }
+  .paths .plede { color: var(--muted); font-size: .92rem; margin-bottom: .8rem; }
+  .path { display: flex; gap: .55rem; align-items: center; padding: .75rem 0; border-bottom: .5px solid var(--hairline); flex-wrap: wrap; }
+  .path:last-child { border-bottom: none; }
+  .path b { min-width: 15.5rem; font-size: .9rem; }
+  .path .pstep { background: var(--indigo-50); color: var(--indigo-deep); border-radius: 999px; padding: .16rem .68rem; font-weight: 700; font-size: .8rem; text-decoration: none; transition: all .12s ease; }
+  .path .pstep:hover { background: var(--indigo); color: #fff; }
+  .path .parr { color: var(--muted); font-weight: 700; }
+
+  .mm-section { margin-top: 1.6rem; }
+  .mm-section h2 { font-size: 1.3rem; font-weight: 800; margin-bottom: .2rem; }
+  .mm-section .mm-lede { color: var(--muted); font-size: .92rem; margin-bottom: .4rem; }
+  .mm-wrap { border: 1px solid var(--hairline); border-radius: var(--radius); background: linear-gradient(180deg,#fff,var(--indigo-50)); padding: .6rem; overflow-x: auto; }
+  .mm-svg { width: 100%; height: auto; display: block; max-width: 60rem; margin: 0 auto; min-width: 34rem; }
+  .mm-link { cursor: pointer; text-decoration: none; }
+  .mm-node rect { transition: opacity .15s ease, filter .15s ease; }
+  .mm-node text { pointer-events: none; }
+  .mm-link:hover .mm-node rect { filter: brightness(1.06); }
+  .mm-edge { transition: opacity .15s ease; }
+
+  .not-this { border: 1px solid var(--hairline); border-left: 4px solid var(--amber); border-radius: var(--radius); background: #fff; padding: 1.1rem 1.3rem; margin-top: 1.2rem; }
+  .not-this h3 { font-size: .95rem; font-weight: 800; margin-bottom: .5rem; }
+</style>
+</head>
+<body>
+
+<header class="masthead">
+  <div class="wrap">
+    <div class="eyebrow">Learn with Phoebe · Data engineering</div>
+    <h1>Learn <span class="accent">AWS Foundation for Data Platforms</span> with Phoebe</h1>
+    <p class="sub">Every data platform on AWS stands on the same quiet layer: a private network, a set of roles, a registry for container images, and the logs and alarms that say when something broke. It stores no data, and it decides whether any job can run. Six sessions around one question: for any request (who, from where, to what), can it get there, which hop decides, and who is told when it breaks? Everything runs in the page; no AWS account is needed.</p>
+    <div class="stats-row">
+      <div class="stat"><b data-count="6">6</b><span>sessions</span></div>
+      <div class="stat"><b data-count="9">9</b><span>requests walked hop by hop</span></div>
+      <div class="stat"><b data-count="6">6</b><span>foundations on the ladder</span></div>
+      <div class="stat"><b data-count="3">3</b><span>traps and breaks that score worse</span></div>
+      <div class="stat"><b data-count="45">45</b><span>min per session</span></div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="section">
+    <div class="paths" style="margin-top:0">
+      <h2>The six sessions 🎯 <span style="font-size:.85rem;font-weight:600;color:var(--muted)">· from "it works on a public subnet" to a foundation you can score</span></h2>
+      <p class="plede">The running case is <strong>Ironbark Freight</strong> (constructed), a regional parcel carrier building a data platform on AWS: an S3 lake, a nightly ingest job and a small containerised data app. The company, its account and its network are invented. Its foundation grows one piece per session, and the last session runs nine requests through it and prints the hop that decided each one. The AWS rules are read from the AWS, GitHub and GitLab documentation, dated.</p>
+    </div>
+
+    <div class="course-grid">
+      <a class="course-card" href="courses/01-the-layer-everything-stands-on.html" style="--diff:#34D399">
+        <span class="cicon">🧱</span>
+        <span class="cnum">Session 1 · foundations</span>
+        <h3>The layer everything stands on</h3>
+        <p>What a foundation is and why a data team should care: network, identity, images and signals on one platform map, and one request walked hop by hop. Build-along: place ten platform parts on the map.</p>
+        <span class="meta"><span class="pill amber">▶ Start here</span></span>
+      </a>
+      <a class="course-card" href="courses/02-a-vpc-with-private-subnets.html" style="--diff:#34D399">
+        <span class="cicon">🗺️</span>
+        <span class="cnum">Session 2 · foundations</span>
+        <h3>A VPC with private subnets</h3>
+        <p>CIDR blocks, public and private subnets, route tables and the internet gateway, why data workloads sit in private subnets, security groups against network ACLs. Build-along: carve 10.0.0.0/16 across two Availability Zones.</p>
+        <span class="meta"><span class="pill">network</span></span>
+      </a>
+      <a class="course-card" href="courses/03-endpoints-instead-of-the-internet.html" style="--diff:#FBBF24">
+        <span class="cicon">🚪</span>
+        <span class="cnum">Session 3 · core</span>
+        <h3>Endpoints instead of the internet</h3>
+        <p>Gateway endpoints for S3 and DynamoDB, interface endpoints, what a NAT gateway costs, and endpoint policies. Build-along: trace the ingest job's call to S3 with and without an endpoint.</p>
+        <span class="meta"><span class="pill">network</span></span>
+      </a>
+      <a class="course-card" href="courses/04-roles-trust-and-oidc.html" style="--diff:#FB923C">
+        <span class="cicon">🪪</span>
+        <span class="cnum">Session 4 · stretch</span>
+        <h3>Roles, trust and OIDC</h3>
+        <p>A role is a permissions policy plus a trust policy; temporary credentials; a pipeline that deploys with no stored keys; what a too-wide sub condition lets in; permissions boundaries. Build-along: read a trust policy and say who can assume it.</p>
+        <span class="meta"><span class="pill">identity</span></span>
+      </a>
+      <a class="course-card" href="courses/05-ecr-where-images-live.html" style="--diff:#FBBF24">
+        <span class="cicon">📦</span>
+        <span class="cnum">Session 5 · core</span>
+        <h3>ECR: where images live</h3>
+        <p>Repositories, tags against digests, immutable tags, scan on push, lifecycle policies, and pulling privately through endpoints. Build-along: write a lifecycle policy that keeps the last 10 images.</p>
+        <span class="meta"><span class="pill">images</span></span>
+      </a>
+      <a class="course-card" href="courses/06-cloudwatch-and-the-reachability-bench.html" style="--diff:#F87171">
+        <span class="cicon">📟</span>
+        <span class="cnum">Session 6 · capstone</span>
+        <h3>CloudWatch and the reachability bench</h3>
+        <p>Log groups and retention, alarms and their states, an alarm that reaches a person. Then the bench: nine requests walked hop by hop through six foundations, one trap that costs more and two edits that break it.</p>
+        <span class="meta"><span class="pill amber">★ the bench</span></span>
+      </a>
+    </div>
+
+    <div class="diff-legend">
+      <span><i style="background:#34D399"></i>foundations</span>
+      <span><i style="background:#FBBF24"></i>core</span>
+      <span><i style="background:#FB923C"></i>stretch</span>
+      <span><i style="background:#F87171"></i>capstone and bench</span>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="paths" style="margin-top:0">
+      <h2>Your passport 🎫</h2>
+      <p class="plede">Clear all three quiz questions in a session and it gets stamped. Six stamps means you can read a network diagram, say why a job in a private subnet cannot reach S3, tell who can assume a role from its trust policy, write a lifecycle policy, set an alarm that reaches a person, and name the hop that decided any request. Stamps live in this browser only.</p>
+    </div>
+    <div class="pp-strip"></div>
+  </section>
+
+  <section class="section">
+    <div class="not-this">
+      <h3>What this is not, so you land in the right place 🧭</h3>
+      <table class="clean">
+        <tr><th>If your question is</th><th>Go here instead</th></tr>
+        <tr><td>What is AWS to a data team, and which services matter?</td><td><a href="https://phoebefu6.github.io/learn-aws-with-phoebe/">Learn AWS ↗</a></td></tr>
+        <tr><td>How do I write the statements inside an IAM policy?</td><td><a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b2-iam-policies-as-code.html">Learn AWS, IAM policies as code ↗</a></td></tr>
+        <tr><td>Who should see which rows and columns of the data?</td><td><a href="https://phoebefu6.github.io/learn-data-access-control-with-phoebe/">Data Access Control ↗</a></td></tr>
+        <tr><td>How do I put all of this into code and a pipeline?</td><td><a href="https://phoebefu6.github.io/learn-terraform-with-phoebe/">Terraform ↗</a> and <a href="https://phoebefu6.github.io/learn-gitlab-with-phoebe/">GitLab ↗</a></td></tr>
+        <tr><td>Lambda or a container for my workload?</td><td><a href="https://phoebefu6.github.io/learn-aws-with-phoebe/courses/b5-lambda-or-a-container.html">Learn AWS, Lambda or a container ↗</a></td></tr>
+        <tr><td><strong>My jobs run on AWS and I could not draw the network, the roles or the alarms they depend on.</strong></td><td><strong>you are in the right place</strong></td></tr>
+      </table>
+      <p style="margin-top:.7rem;font-size:.86rem;color:var(--muted)"><strong>The shared layer only.</strong> The lake, its layers, the deploy path and the data app that stand on this foundation are taught elsewhere in the series. Policy syntax, compute choices and pipelines are taught once, in the courses above, and linked rather than repeated.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="paths">
+      <h2>Choose your path 🗺️</h2>
+      <p class="plede">Three doors into the same habit: when something cannot reach something, ask which hop said no.</p>
+      <div class="path"><b>🧭 I lead a data team</b>
+        <a class="pstep" href="courses/01-the-layer-everything-stands-on.html">1</a><span class="parr">→</span>
+        <a class="pstep" href="courses/03-endpoints-instead-of-the-internet.html">3</a><span class="parr">→</span>
+        <a class="pstep" href="courses/06-cloudwatch-and-the-reachability-bench.html">6</a>
+        <span style="font-size:.82rem;color:var(--muted)">the map, what the network path costs, the scorecard</span>
+      </div>
+      <div class="path"><b>🔌 My job cannot reach S3</b>
+        <a class="pstep" href="courses/02-a-vpc-with-private-subnets.html">2</a><span class="parr">→</span>
+        <a class="pstep" href="courses/03-endpoints-instead-of-the-internet.html">3</a><span class="parr">→</span>
+        <a class="pstep" href="courses/06-cloudwatch-and-the-reachability-bench.html">6</a>
+        <span style="font-size:.82rem;color:var(--muted)">subnets and routes, endpoints, then find the deciding hop</span>
+      </div>
+      <div class="path"><b>🔑 I want no stored keys</b>
+        <a class="pstep" href="courses/01-the-layer-everything-stands-on.html">1</a><span class="parr">→</span>
+        <a class="pstep" href="courses/04-roles-trust-and-oidc.html">4</a><span class="parr">→</span>
+        <a class="pstep" href="courses/06-cloudwatch-and-the-reachability-bench.html">6</a>
+        <span style="font-size:.82rem;color:var(--muted)">the chain, roles and OIDC, then the two must-block requests</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="paths" style="margin-top:0">
+      <h2>What is honest here 🧾</h2>
+      <p class="plede">The bench computes for real; the company is constructed; the costs are modelled from list price; the docs are read at their source.</p>
+    </div>
+    <table class="clean">
+      <tr><th>Claim</th><th>Status</th></tr>
+      <tr><td>Every verdict and every deciding hop on the bench</td><td><strong>Really computed</strong> in your browser from the configuration: security group, route table with longest prefix match, gateway or NAT or endpoint, endpoint policy, trust policy, permissions boundary, permission policy. A Python twin produces the same numbers</td></tr>
+      <tr><td>Ironbark Freight, its network, roles, traffic and requests</td><td><strong>Constructed</strong> for teaching and labelled on every page; no real company, account or person. Addresses for AWS services are documentation ranges</td></tr>
+      <tr><td>The monthly cost lines</td><td><strong>Modelled from list price:</strong> NAT gateway and interface endpoint prices for US East (N. Virginia), read 2026-11-29, at a stated 460 GB a month. Not a bill; data transfer, public address charges and the services themselves are left out</td></tr>
+      <tr><td>The lifecycle and alarm exercises</td><td><strong>Teaching models</strong> of the documented rules, labelled on the widget; a real repository has a policy preview and real alarms look at a slightly longer range when data is missing</td></tr>
+      <tr><td>VPC, IAM, ECR and CloudWatch behaviour</td><td><strong>Read at source:</strong> the AWS user guides and API references, plus the GitHub and GitLab OIDC guides, on 2026-11-29. These pages change; re-check before you rely on a number</td></tr>
+      <tr><td>NAT gateway or endpoints for a small team; one network or many accounts</td><td><strong>Unsettled:</strong> AWS's guidance and small-team practice pull in different directions; both sides are shown with their numbers</td></tr>
+    </table>
+  </section>
+
+  <section class="section mm-section">
+    <h2>The knowledge map 🧠</h2>
+    <p class="mm-lede">The whole foundation at a glance - hover a session to spotlight its concepts, click any node to jump in.</p>
+    <div class="mm-wrap"><div id="mindmap"></div></div>
+  </section>
+
+  <footer class="pagefoot">
+    <span>learn-aws-foundation-with-phoebe · by Phoebe Fu &nbsp;·&nbsp; 📚 <a href="https://phoebefu6.github.io/learn-with-phoebe/">Learn with Phoebe ↗</a></span>
+    <span>Neighbours on the shelf: <a href="https://phoebefu6.github.io/learn-aws-with-phoebe/">Learn AWS ↗</a> &nbsp;·&nbsp; <a href="https://phoebefu6.github.io/learn-terraform-with-phoebe/">Terraform ↗</a> &nbsp;·&nbsp; <a href="https://phoebefu6.github.io/learn-data-access-control-with-phoebe/">Data Access Control ↗</a></span>
+  </footer>
+
+</main>
+
+<script>
+window.MINDMAP_DATA = {
+ "title": "AWS Foundation\nfor Data Platforms",
+ "centerColor": "#2B4A5E",
+ "sessions": [
+  {
+   "label": "The layer everything\nstands on",
+   "href": "courses/01-the-layer-everything-stands-on.html",
+   "color": "#34D399",
+   "concepts": [
+    {
+     "label": "Four pieces",
+     "href": "courses/01-the-layer-everything-stands-on.html"
+    },
+    {
+     "label": "One request, every hop",
+     "href": "courses/01-the-layer-everything-stands-on.html"
+    },
+    {
+     "label": "Failures in disguise",
+     "href": "courses/01-the-layer-everything-stands-on.html"
+    }
+   ]
+  },
+  {
+   "label": "A VPC with\nprivate subnets",
+   "href": "courses/02-a-vpc-with-private-subnets.html",
+   "color": "#34D399",
+   "concepts": [
+    {
+     "label": "CIDR and subnets",
+     "href": "courses/02-a-vpc-with-private-subnets.html"
+    },
+    {
+     "label": "Route tables",
+     "href": "courses/02-a-vpc-with-private-subnets.html"
+    },
+    {
+     "label": "Security groups, ACLs",
+     "href": "courses/02-a-vpc-with-private-subnets.html"
+    }
+   ]
+  },
+  {
+   "label": "Endpoints instead\nof the internet",
+   "href": "courses/03-endpoints-instead-of-the-internet.html",
+   "color": "#FBBF24",
+   "concepts": [
+    {
+     "label": "NAT gateway cost",
+     "href": "courses/03-endpoints-instead-of-the-internet.html"
+    },
+    {
+     "label": "Gateway and interface",
+     "href": "courses/03-endpoints-instead-of-the-internet.html"
+    },
+    {
+     "label": "Endpoint policies",
+     "href": "courses/03-endpoints-instead-of-the-internet.html"
+    }
+   ]
+  },
+  {
+   "label": "Roles, trust\nand OIDC",
+   "href": "courses/04-roles-trust-and-oidc.html",
+   "color": "#FB923C",
+   "concepts": [
+    {
+     "label": "Trust + permissions",
+     "href": "courses/04-roles-trust-and-oidc.html"
+    },
+    {
+     "label": "OIDC, no stored keys",
+     "href": "courses/04-roles-trust-and-oidc.html"
+    },
+    {
+     "label": "Permissions boundary",
+     "href": "courses/04-roles-trust-and-oidc.html"
+    }
+   ]
+  },
+  {
+   "label": "ECR: where\nimages live",
+   "href": "courses/05-ecr-where-images-live.html",
+   "color": "#FBBF24",
+   "concepts": [
+    {
+     "label": "Tags and digests",
+     "href": "courses/05-ecr-where-images-live.html"
+    },
+    {
+     "label": "Lifecycle policies",
+     "href": "courses/05-ecr-where-images-live.html"
+    },
+    {
+     "label": "Private image pulls",
+     "href": "courses/05-ecr-where-images-live.html"
+    }
+   ]
+  },
+  {
+   "label": "CloudWatch and\nthe bench",
+   "href": "courses/06-cloudwatch-and-the-reachability-bench.html",
+   "color": "#F87171",
+   "concepts": [
+    {
+     "label": "Logs and retention",
+     "href": "courses/06-cloudwatch-and-the-reachability-bench.html"
+    },
+    {
+     "label": "Alarms to a person",
+     "href": "courses/06-cloudwatch-and-the-reachability-bench.html"
+    },
+    {
+     "label": "The reachability bench",
+     "href": "courses/06-cloudwatch-and-the-reachability-bench.html"
+    }
+   ]
+  }
+ ]
+};
+</script>
+<script src="assets/mindmap.js?v=1"></script>
+<script src="assets/app.js?v=1"></script>
+</body>
+</html>
